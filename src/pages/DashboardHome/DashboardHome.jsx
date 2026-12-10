@@ -33,7 +33,15 @@ export default function DashboardHome() {
   const [refreshingFrom, setRefreshingFrom] = useState(null);
   const [showSchedule, setShowSchedule] = useState(false);
   const [pointerSeen, setPointerSeen] = useState(() => localStorage.getItem('kooleh:onboarding:create-fab') === '1');
+  const [scheduleHintSeen, setScheduleHintSeen] = useState(() => localStorage.getItem('kooleh:onboarding:today-schedule') === '1');
+  const [guideDismissed, setGuideDismissed] = useState(() => localStorage.getItem('kooleh:onboarding:deck-guide') === '1');
+  const openSchedule = () => {
+    localStorage.setItem('kooleh:onboarding:today-schedule', '1');
+    setScheduleHintSeen(true);
+    setShowSchedule(true);
+  };
   const refreshHome = () => { setRefreshingFrom(data); refresh(); };
+  const home = data?.summary;
   useEffect(() => {
     const changed = () => { setRefreshingFrom(data); refresh(); };
     window.addEventListener('assignments:changed', changed);
@@ -45,12 +53,12 @@ export default function DashboardHome() {
     return <Navigate to={`/decks?${next}`} replace />;
   }
   if (error?.status === 401 || groupsRemote.error?.status === 401) return <Navigate to="/login" replace />;
-  const home = data?.summary;
   const groups = rows(groupsRemote.data).filter((item) => item.is_member);
   const refreshing = Boolean(data && data === refreshingFrom && !error);
   const denied = error?.status === 403;
   const create = { to: '/deck/new', state: { backgroundLocation: location } };
   const dismissPointer = () => { localStorage.setItem('kooleh:onboarding:create-fab', '1'); setPointerSeen(true); };
+  const dismissGuide = () => { localStorage.setItem('kooleh:onboarding:deck-guide', '1'); setGuideDismissed(true); };
   const retryAll = () => { refreshHome(); groupsRemote.refresh(); };
   return <div className={styles.container} dir="rtl">
     {!online && <div className={styles.offline}><span role="status">اتصال قطع است</span><Button variant="outline" size="sm" fullWidth={false} onClick={retryAll}>تلاش دوباره</Button></div>}
@@ -76,17 +84,66 @@ export default function DashboardHome() {
           </section>
         </div>
         <aside className={styles.sidebar}>
-          <UpcomingAssignments assignments={home.assignments || []} groups={groups} remote={groupsRemote} onOpenSchedule={() => setShowSchedule(true)} />
+          <UpcomingAssignments assignments={home.assignments || []} groups={groups} remote={groupsRemote} onOpenSchedule={openSchedule} showScheduleHint={!scheduleHintSeen} />
+          {!guideDismissed && <FirstDeckGuide decks={home.decks || []} hasClass={groups.length > 0} onDismiss={dismissGuide} />}
         </aside>
       </div>
       {showSchedule && <TodayScheduleModal groups={groups} groupsLoading={groupsRemote.loading} groupsError={groupsRemote.error} onRetryGroups={groupsRemote.refresh} onClose={() => setShowSchedule(false)} />}
       <ButtonLink {...create} variant="primary" aria-label="ساخت دسته" title="ساخت دسته" className={styles.createFab} onClick={dismissPointer}><span aria-hidden="true">+</span></ButtonLink>
-      {!pointerSeen && <svg aria-hidden="true" data-testid="onboarding-pointer" className={styles.onboardingPointer} viewBox="0 0 120 114" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+      {!pointerSeen && !home?.decks?.length && <svg aria-hidden="true" data-testid="onboarding-pointer" className={styles.onboardingPointer} viewBox="0 0 120 114" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M114 18 C 88 0, 62 7, 51 25 C 39 44, 53 57, 63 50 C 76 41, 60 25, 39 34 C 16 44, 8 76, 18 108" />
         <path d="M6 90 Q 13 102, 18 108 Q 24 101, 28 89" />
       </svg>}
     </>}
   </div>;
+}
+const guideSteps = [
+  { key: 'class', title: 'کلاس بساز', hint: 'کلاس، جای دانش‌آموزهای توست.', cta: 'ساخت کلاس', to: '/groups?create=1' },
+  { key: 'deck', title: 'دسته بساز', hint: 'دسته، مجموعه‌ای از کارت‌هاست.', cta: 'شروع ساخت دسته', to: '/deck/new' },
+  { key: 'cards', title: 'کارت اضافه کن', hint: 'پرسش و پاسخ‌ها را وارد کن.', cta: 'افزودن کارت' },
+  { key: 'publish', title: 'برای کلاس منتشر کن', hint: 'تا دانش‌آموزها دسته را ببینند.', cta: 'انتشار دسته برای کلاس' },
+];
+function FirstDeckGuide({ decks, hasClass, onDismiss }) {
+  const guideDeck = decks.find((deck) => deck.group) || decks[0];
+  const done = {
+    class: hasClass,
+    deck: decks.length > 0,
+    cards: decks.some((deck) => (deck.card_count || 0) > 0),
+    publish: decks.some((deck) => deck.publication_status === 'published'),
+  };
+  const completed = guideSteps.filter((step) => done[step.key]).length;
+  if (completed === guideSteps.length) return null;
+  const current = guideSteps.find((step) => !done[step.key])?.key;
+  const deckLink = guideDeck ? `/deck/${guideDeck.code}/edit` : '/deck/new';
+  const links = { class: '/groups?create=1', deck: '/deck/new', cards: guideDeck ? `${deckLink}?section=cards` : '/deck/new', publish: deckLink };
+  return <section className={styles.guide} aria-labelledby="first-deck-guide-heading">
+    <header className={styles.guideHeader}>
+      <div>
+        <h2 id="first-deck-guide-heading">از کجا شروع کنم؟</h2>
+        <p>چهار قدم تا رساندن اولین دسته به کلاس.</p>
+      </div>
+      <button type="button" className={styles.guideDismiss} onClick={onDismiss} aria-label="بستن راهنمای شروع">×</button>
+    </header>
+    <div className={styles.guideProgress} role="progressbar" aria-label="پیشرفت راهنمای شروع" aria-valuemin={0} aria-valuemax={guideSteps.length} aria-valuenow={completed} aria-valuetext={`${completed} از ${guideSteps.length} قدم`}>
+      <span style={{ width: `${(completed / guideSteps.length) * 100}%` }} />
+    </div>
+    <ol className={styles.guideSteps}>
+      {guideSteps.map((step, index) => {
+        const isDone = done[step.key];
+        const isCurrent = step.key === current;
+        return <li key={step.key} className={styles.guideStep} data-state={isDone ? 'done' : isCurrent ? 'current' : 'upcoming'} aria-current={isCurrent ? 'step' : undefined}>
+          <span className={styles.guideNumber} aria-hidden="true">{isDone ? '✓' : (index + 1).toLocaleString('fa-IR')}</span>
+          <div className={styles.guideText}>
+            <strong>{step.title}</strong>
+            <span>{isDone ? 'انجام شد' : step.hint}</span>
+          </div>
+          {!isDone && <ButtonLink to={links[step.key]} variant={isCurrent ? 'primary' : 'outline'} size="sm" className={styles.guideCta} aria-label={step.cta} title={step.cta}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </ButtonLink>}
+        </li>;
+      })}
+    </ol>
+  </section>;
 }
 function RequestError({ error, onRetry }) {
   const alert = useRef(null);
@@ -97,7 +154,7 @@ function RequestError({ error, onRetry }) {
     <Button size="sm" variant="outline" fullWidth={false} onClick={onRetry}>{denied ? 'بررسی دوباره' : 'تلاش دوباره'}</Button>
   </div>;
 }
-function UpcomingAssignments({ assignments, groups, remote, onOpenSchedule }) {
+function UpcomingAssignments({ assignments, groups, remote, onOpenSchedule, showScheduleHint }) {
   const upcoming = assignments.map((item) => {
     const group = groups.find((entry) => String(entry.id) === String(item.group));
     const legacy = item.ends_at && !item.due_date ? legacyDeadlineParts(item.ends_at, group?.timezone) : null;
@@ -108,10 +165,12 @@ function UpcomingAssignments({ assignments, groups, remote, onOpenSchedule }) {
   return <section className={styles.panel} aria-labelledby="assignments-heading">
     <header className={styles.panelHeader}>
       <h2 id="assignments-heading">کارهای پیش رو{upcoming.length > 0 && ` (${upcoming.length.toLocaleString('fa-IR')})`}</h2>
-      <Button variant="outline" size="sm" fullWidth={false} onClick={onOpenSchedule}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-        برنامهٔ امروز
-      </Button>
+      <div className={styles.scheduleWrap}>
+        <Button variant="outline" size="sm" fullWidth={false} onClick={onOpenSchedule} className={styles.scheduleButton} aria-label="برنامهٔ امروز" title="برنامهٔ امروز">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+        </Button>
+        {showScheduleHint && <span className={styles.scheduleHint} role="note">برنامهٔ امروز</span>}
+      </div>
     </header>
     {remote.error && <div className={styles.requestError}>
       <p role="alert">{errorCopy}</p>

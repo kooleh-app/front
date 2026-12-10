@@ -80,7 +80,7 @@ export default function GroupMembersModal({
   const removeMember = (member) => runMemberAction(
     member.id,
     () => backendApi.groups.removeMember(group.id, member.id),
-    'عضو از گروه حذف شد',
+    'عضو از کلاس حذف شد',
   );
 
   const revokeInvitation = (invitation) => runMemberAction(
@@ -144,7 +144,7 @@ export default function GroupMembersModal({
 
         {isManager && (
           <section className={styles.invitationSection}>
-            <h4>دعوت به گروه خصوصی</h4>
+            <h4>دعوت به کلاس خصوصی</h4>
             <form onSubmit={invite} className={styles.inviteForm}>
               <input
                 value={inviteUsername}
@@ -167,7 +167,7 @@ export default function GroupMembersModal({
 
         {isManager && group.invitations?.length > 0 && (
           <section className={styles.invitationSection}>
-            <h4>دعوت‌های گروه</h4>
+            <h4>دعوت‌های کلاس</h4>
             {group.invitations.map((invitation) => (
               <div className={styles.invitationRow} key={invitation.id}>
                 <span dir="ltr">@{invitation.recipient}</span>
@@ -192,7 +192,7 @@ export default function GroupMembersModal({
               loading={membershipLoading}
               className={styles.leaveGroupBtn}
             >
-              خروج از گروه
+              خروج از کلاس
             </Button>
           </div>
         )}

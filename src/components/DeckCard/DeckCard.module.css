@@ -91,6 +91,7 @@
 .dashboard { display: flex; flex-direction: column; min-width: 0; margin: 0; transition: none; }
 .dashboardHeader { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .dashboardHeader h3 { overflow-wrap: anywhere; }
+.draftBadge { display: inline-block; margin-inline-start: .5rem; padding: .15rem .5rem; border-radius: .75rem; background: var(--duo-yellow); color: #2b1d00; font-size: .78rem; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .metadata { margin: 4px 0 12px; }
 .dashboard .description { margin-bottom: 4px; }
 .clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

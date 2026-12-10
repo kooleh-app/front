@@ -8,8 +8,9 @@ export default function BottomNav() {
   return (
     <nav className={styles.bottomNav}>
       <NavLink to="/" aria-label="خانه" title="خانه" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>🏠</NavLink>
-      <NavLink to="/groups" aria-label="گروه‌ها" title="گروه‌ها" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>👥</NavLink>
+      <NavLink to="/groups" aria-label="کلاس‌ها" title="کلاس‌ها" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>👥</NavLink>
       <NavLink to="/assignments" aria-label="کارهای کلاس" title="کارهای کلاس" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>📋</NavLink>
+      <NavLink to="/resources" aria-label="منابع آموزشی" title="منابع آموزشی" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>📚</NavLink>
       <NavLink to="/profile" aria-label="پروفایل" title="پروفایل" className={({ isActive }) => `${styles.item} ${isActive ? styles.active : ''}`}>👤</NavLink>
       <button onClick={toggleTheme} aria-label="تغییر تم" title="تغییر تم" className={styles.item}>{theme === 'light' ? '🌙' : '☀️'}</button>
     </nav>

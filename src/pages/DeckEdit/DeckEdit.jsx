@@ -3,6 +3,7 @@ import { useNavigate, useLocation, useParams, useSearchParams } from 'react-rout
 import { AuthContext } from '../../contexts/auth-context';
 import { backendApi } from '../../services/backendApi';
 import { useRemote } from '../../hooks/useRemote';
+import { useToast } from '../../hooks/useToast';
 import { allPages } from '../../utils/pagination';
 import { canEditContent } from '../../utils/access';
 import { errorMessage } from '../../utils/errors';
@@ -34,6 +35,7 @@ export default function DeckEdit({ modal = false, onClose }) {
 }
 function DeckWorkspace({ initial, section, initialGroup, editing, modal, onClose }) {
   const { user } = useContext(AuthContext);
+  const { showToast } = useToast();
   const [deck, setDeck] = useState(initial.deck);
   const [cards, setCards] = useState(initial.cards);
   const group = initial.group;
@@ -45,6 +47,10 @@ function DeckWorkspace({ initial, section, initialGroup, editing, modal, onClose
   const [form, setForm] = useState({ title: deck?.title || '', description: deck?.description || '', visibility: deck?.visibility || (initialGroup ? 'class' : 'personal'), group: deck?.group || initialGroup || '', subject: deck?.subject || '' });
   const [working, setWorking] = useState('');
   const [error, setError] = useState('');
+  const [classFormOpen, setClassFormOpen] = useState(false);
+  const [classForm, setClassForm] = useState({ name: '', description: '' });
+  const [classError, setClassError] = useState('');
+  const [classNotice, setClassNotice] = useState('');
   const [editingCard, setEditingCard] = useState(null);
   const [revealed, setRevealed] = useState({});
   const [page, setPage] = useState(1);
@@ -74,11 +80,27 @@ function DeckWorkspace({ initial, section, initialGroup, editing, modal, onClose
       else if (String(form.subject || '') !== String(deck.subject || '')) payload.subject = form.subject ? Number(form.subject) : null;
       const value = isNew ? await backendApi.decks.create(payload) : await backendApi.decks.partialUpdate(code, payload);
       setDashboardCache(null);
-      if (isNew) navigate(`/deck/${value.code}/edit?section=cards`, { replace: true });
+      if (isNew) {
+        showToast('دسته ساخته شد. حالا اولین کارت را اضافه کن.', 'success');
+        navigate(`/deck/${value.code}/edit?section=cards`, { replace: true });
+      }
       else setDeck(value);
     }); } catch { /* The form displays the error and retains its inputs. */ }
   };
   const refreshCards = async () => { try { await perform('refresh', async () => setCards(await allPages(backendApi.flashcards.list, { deck: code }))); } catch { /* Shown inline. */ } };
+  const createClass = async (event) => {
+    event.preventDefault();
+    if (!classForm.name.trim()) { setClassError('نام کلاس را وارد کنید.'); return; }
+    setClassError(''); setClassNotice('');
+    try { await perform('class', async () => {
+      const created = await backendApi.groups.create({ name: classForm.name.trim(), description: classForm.description.trim(), is_public: false });
+      setForm((current) => ({ ...current, visibility: 'class', group: String(created.id) }));
+      setClassForm({ name: '', description: '' });
+      setClassFormOpen(false);
+      setClassNotice(`کلاس «${created.name}» ساخته شد و انتخاب شد.`);
+      retryOptions();
+    }); } catch { /* The form displays the error and retains its inputs. */ }
+  };
   const saveBulk = (newCards) => perform('cards', async () => {
     if (!editable) throw new Error('ثبت کارت مجاز نیست.');
     const created = newCards.length === 1 ? [await backendApi.flashcards.create({ deck: code, ...newCards[0] })] : await backendApi.flashcards.bulkAdd({ deck: code, cards: newCards });
@@ -107,14 +129,29 @@ function DeckWorkspace({ initial, section, initialGroup, editing, modal, onClose
       <label>توضیحات<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
       <label>مقصد دسته<select disabled={!isNew} value={form.visibility} onChange={(e) => setForm({ ...form, visibility: e.target.value, group: '', subject: '' })}><option value="personal">شخصی</option><option value="class">کلاسی</option><option value="public">عمومی</option></select></label>
       {form.visibility === 'class' && <>
-        <label>کلاس<select required disabled={!isNew || optionsLoading || Boolean(optionsError)} value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value, subject: '' })}><option value="">انتخاب کلاس</option>{memberGroups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label>درس<select disabled={!form.group || subjectsLoading || Boolean(subjectsError)} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })}><option value="">بدون درس</option>{(subjects || []).filter((item) => !item.is_archived || String(item.id) === String(form.subject)).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_archived ? ' (بایگانی)' : ''}</option>)}</select></label>
-        {subjectsError && <p role="alert">{errorMessage(subjectsError)}<button type="button" onClick={retrySubjects}>تلاش دوباره</button></p>}
+        {!optionsLoading && !optionsError && memberGroups.length === 0 ? <section className={styles.classEmpty} aria-live="polite">
+          <p>هنوز کلاسی نساخته‌اید. برای ساختن دستهٔ کلاسی، ابتدا یک کلاس بسازید؛ عنوان و توضیحات این فرم حفظ می‌شود.</p>
+          {classNotice && <p role="status" className={styles.classNotice}>{classNotice}</p>}
+          {!classFormOpen ? <Button type="button" fullWidth={false} onClick={() => { setClassError(''); setClassFormOpen(true); }}>ساخت کلاس</Button> : <div className={styles.classForm} role="group" aria-label="ساخت کلاس">
+            <label>نام کلاس<input required maxLength={100} value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); createClass(e); } }} /></label>
+            <label>توضیحات کلاس (اختیاری)<textarea maxLength={5000} value={classForm.description} onChange={(e) => setClassForm({ ...classForm, description: e.target.value })} /></label>
+            {classError && <p role="alert" className={styles.error}>{classError}</p>}
+            <div className={styles.classFormActions}>
+              <Button type="button" loading={working === 'class'} disabled={Boolean(working && working !== 'class')} onClick={createClass}>ساخت و انتخاب کلاس</Button>
+              <Button type="button" variant="outline" disabled={Boolean(working)} onClick={() => { setClassFormOpen(false); setClassError(''); }}>انصراف</Button>
+            </div>
+          </div>}
+        </section> : <>
+          <label>کلاس<select required disabled={!isNew || optionsLoading || Boolean(optionsError)} value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value, subject: '' })}><option value="">انتخاب کلاس</option>{memberGroups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          {classNotice && <p role="status" className={styles.classNotice}>{classNotice}</p>}
+          <label>درس<select disabled={!form.group || subjectsLoading || Boolean(subjectsError)} value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })}><option value="">بدون درس</option>{(subjects || []).filter((item) => !item.is_archived || String(item.id) === String(form.subject)).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_archived ? ' (بایگانی)' : ''}</option>)}</select></label>
+          {subjectsError && <p role="alert">{errorMessage(subjectsError)}<button type="button" onClick={retrySubjects}>تلاش دوباره</button></p>}
+        </>}
       </>}
       <Button type="submit" loading={working === 'deck'} disabled={isNew && form.visibility === 'class' && (optionsLoading || Boolean(optionsError) || !form.group)}>ذخیره و ادامه</Button>
     </fieldset></form> : !cardsOnly && <p className="plain-text">{deck?.description}</p>}
     {!isNew && !detailsOnly && <div className={editable && editing ? styles.cardsWorkspace : undefined}>
-      {editable && editing && <section ref={editor} className={styles.addCardSection}><BulkCardEditor deckCode={code} username={user.username} existingCards={cards} disabled={Boolean(working)} saving={working === 'cards'} onSave={saveBulk} onUpdate={saveCard} editingCard={editingCard} onEditChange={(field, value) => setEditingCard((current) => ({ ...current, [field]: value }))} onCancelEdit={() => setEditingCard(null)} footerAction={!editingCard && <Button type="button" variant="danger" disabled={Boolean(working)} onClick={() => remove()}>حذف دسته</Button>} /></section>}
+      {editable && editing && <section ref={editor} className={styles.addCardSection}><BulkCardEditor deckCode={code} username={user.username} existingCards={cards} disabled={Boolean(working)} saving={working === 'cards'} onSave={saveBulk} onUpdate={saveCard} editingCard={editingCard} onEditChange={(field, value) => setEditingCard((current) => ({ ...current, [field]: value }))} onCancelEdit={() => setEditingCard(null)} /></section>}
       <section className={styles.existingCards}><div className={styles.listHeader}><h2>کارت‌ها ({cards.length.toLocaleString('fa-IR')})</h2><Button fullWidth={false} size="sm" variant="outline" loading={working === 'refresh'} disabled={Boolean(working)} onClick={refreshCards}>به‌روزرسانی</Button></div>
         {!cards.length && <p className={styles.emptyCards}>هنوز کارتی اضافه نشده است.</p>}
         {visibleCards.map((item) => <article key={item.id} className={styles.cardItem}><div className={styles.cardContent}><p className={styles.cardFront}>{item.front}</p>
@@ -122,6 +159,10 @@ function DeckWorkspace({ initial, section, initialGroup, editing, modal, onClose
         </div>{editable && editing && <div className={styles.cardActions}><Button fullWidth={false} size="sm" variant="outline" disabled={Boolean(working)} onClick={() => { setEditingCard(item); editor.current?.scrollIntoView({ block: 'start' }); requestAnimationFrame(() => editor.current?.querySelector('textarea')?.focus()); }}>ویرایش</Button><Button fullWidth={false} size="sm" variant="danger" disabled={Boolean(working)} onClick={() => remove(item.id)}>حذف</Button></div>}</article>)}
         <Pagination page={page} data={{ count: cards.length, previous: page > 1, next: page * 20 < cards.length }} onChange={setPage} disabled={Boolean(working)} />
       </section>
+      {editable && editing && !editingCard && <section className={styles.dangerZone} aria-label="حذف دسته">
+        <p>حذف دسته، همهٔ کارت‌های آن را هم پاک می‌کند.</p>
+        <Button type="button" variant="danger" fullWidth={false} disabled={Boolean(working)} onClick={() => remove()}>حذف دسته</Button>
+      </section>}
     </div>}
     {!isNew && editable && !editing && <ButtonLink to={`/deck/${code}/edit`}>ویرایش دسته و کارت‌ها</ButtonLink>}
   </div></main>;

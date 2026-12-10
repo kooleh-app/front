@@ -2,7 +2,7 @@ import { useContext, useRef, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { AuthContext } from '../../contexts/auth-context';
 import { backendApi } from '../../services/backendApi';
-import { errorMessage } from '../../utils/errors';
+import { errorMessage, formErrorMessages } from '../../utils/errors';
 import { loginDestination, pendingInvite } from '../../utils/destination';
 import Button from '../../components/Button/Button';
 import ButtonLink from '../../components/Button/ButtonLink';
@@ -18,7 +18,7 @@ function AccountForm({ mode, initialKey }) {
   const [password, setPassword] = useState('');
   const [key, setKey] = useState(initialKey);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
+  const [errors, setErrors] = useState([]);
   const [success, setSuccess] = useState('');
   const locked = useRef(false);
   if (token && mode === 'register') return <Navigate to={loginDestination()} replace />;
@@ -26,7 +26,7 @@ function AccountForm({ mode, initialKey }) {
     event.preventDefault();
     if (locked.current) return;
     locked.current = true;
-    setWorking(true); setError('');
+    setWorking(true); setErrors([]);
     try {
       if (mode === 'register') {
         await backendApi.auth.register({ email: email.trim(), password });
@@ -39,18 +39,30 @@ function AccountForm({ mode, initialKey }) {
         await backendApi.auth.resendEmail(email.trim());
         setSuccess('اگر ایمیل نیاز به تأیید داشته باشد، لینک تأیید برای آن ارسال می‌شود.');
       }
-    } catch (err) { setError(errorMessage(err)); }
+    } catch (err) { setErrors(mode === 'register' ? formErrorMessages(err) : [errorMessage(err)]); }
     finally { locked.current = false; setWorking(false); }
   };
   return <main className="account-panel" dir="rtl">
     <h1>{mode === 'register' ? 'ساخت حساب کوله' : mode === 'verify' ? 'تأیید ایمیل' : 'ارسال دوبارهٔ ایمیل تأیید'}</h1>
     {pendingInvite() && <p>پس از ورود به دعوت کلاس برمی‌گردید.</p>}
-    {error && <p role="alert" className="field-error">{error}</p>}
+    {errors.length > 0 && <div role="alert" className="field-error">
+      {errors.length === 1 ? <p>{errors[0]}</p> : <><p>برای ادامه این موارد را اصلاح کنید:</p><ul className="error-list">{errors.map((message) => <li key={message}>{message}</li>)}</ul></>}
+    </div>}
     {success ? <><p role="status">{success}</p><ButtonLink to="/login">ورود به حساب</ButtonLink></> : <form onSubmit={run} aria-busy={working}>
       {mode === 'verify' ? <label>کلید تأیید<input value={key} onChange={(e) => setKey(e.target.value)} required autoComplete="off" dir="ltr" /></label> :
         <label>ایمیل<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required dir="ltr" /></label>}
-      {mode === 'register' && <label>رمز عبور<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" /></label>}
-      <Button type="submit" loading={working}>{mode === 'register' ? 'ثبت‌نام' : mode === 'verify' ? 'تأیید ایمیل' : 'ارسال لینک تأیید'}</Button>
+      {mode === 'register' && <>
+        <label>رمز عبور<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" aria-describedby="password-rules" /></label>
+        <div id="password-rules" className="password-rules">
+          <p>رمز عبور باید:</p>
+          <ul>
+            <li>حداقل ۸ نویسه باشد.</li>
+            <li>فقط عدد نباشد؛ حرف و رقم را ترکیب کنید.</li>
+            <li>رمز رایج یا شبیه ایمیل شما نباشد.</li>
+          </ul>
+        </div>
+      </>}
+      <Button type="submit" loading={working} loadingText={mode === 'register' ? 'در حال ثبت‌نام…' : mode === 'verify' ? 'در حال تأیید…' : 'در حال ارسال…'}>{mode === 'register' ? 'ثبت‌نام' : mode === 'verify' ? 'تأیید ایمیل' : 'ارسال لینک تأیید'}</Button>
     </form>}
     <nav className="inline-actions"><ButtonLink to="/login">ورود</ButtonLink><ButtonLink to="/resend-email">ارسال دوبارهٔ ایمیل تأیید</ButtonLink></nav>
   </main>;

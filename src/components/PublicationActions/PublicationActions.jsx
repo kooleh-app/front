@@ -33,8 +33,8 @@ export default function PublicationActions({ content, group, resource = 'decks',
     {content.approved_at && <p>تأیید: {persianDate(content.approved_at)}{content.approved_by ? ` · ${content.approved_by}` : ''}</p>}
     {content.last_edited_by && <p>آخرین ویرایش: {content.last_edited_by} · {persianDate(content.updated_at)}</p>}
     <div className="inline-actions">
-      {author && ['draft', 'rejected'].includes(status) && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'submit'} onClick={() => run('submit')}>ارسال برای تأیید</Button>}
-      {manager && status !== 'published' && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'publish'} onClick={() => run('publish')}>انتشار</Button>}
+      {author && !manager && ['draft', 'rejected'].includes(status) && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'submit'} loadingText="در حال ارسال…" onClick={() => run('submit')}>ارسال برای تأیید</Button>}
+      {manager && status !== 'published' && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'publish'} loadingText="در حال انتشار…" onClick={() => run('publish')}>انتشار</Button>}
       {manager && status === 'pending' && <Button fullWidth={false} size="sm" variant="outline" disabled={Boolean(working)} onClick={() => setRejecting(!rejecting)}>رد پیشنهاد</Button>}
     </div>
     {rejecting && <form className="form-stack" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) run('reject'); else setError('دلیل رد را وارد کنید.'); }}>

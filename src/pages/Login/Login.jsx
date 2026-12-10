@@ -176,25 +176,29 @@ export default function Login() {
 
       {pendingInvite() && <p>پس از ورود به دعوت کلاس برمی‌گردید.</p>}
       <form onSubmit={handleSubmit} className={styles.form}>
-        <Input
-          autoComplete="username"
-          placeholder="نام کاربری یا ایمیل"
-          value={username}
-          className={styles.input}
-          onChange={(e) => setUsername(e.target.value)}
-          required
-          aria-label="نام کاربری یا ایمیل"
-        />
-        <Input
-          type="password"
-          autoComplete="current-password"
-          placeholder="رمز عبور"
-          value={password}
-          className={styles.input}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-          aria-label="رمز عبور"
-        />
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>نام کاربری یا ایمیل</span>
+          <Input
+            autoComplete="username"
+            placeholder="name@example.com"
+            value={username}
+            className={styles.input}
+            onChange={(e) => setUsername(e.target.value)}
+            required
+            dir="ltr"
+          />
+        </label>
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>رمز عبور</span>
+          <Input
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            className={styles.input}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
         <Button
           className={styles.login_btn}
           type="submit"

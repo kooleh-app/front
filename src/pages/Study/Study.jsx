@@ -46,7 +46,7 @@ function ReviewSession({ code }) {
       {revealed && <div className={styles.actions} aria-label="ارزیابی یادآوری">{ratings.map((rating, ratingIndex) => <Button key={rating.value} variant={rating.value === 'good' ? 'primary' : 'outline'} disabled={locked} onClick={() => submitReview(rating.value)}><span>{rating.label}</span><kbd aria-hidden="true">{ratingIndex + 1}</kbd></Button>)}</div>}
       {locked && <p role="status">{phase === 'submitting' ? 'در حال ثبت ارزیابی…' : 'در حال دریافت پاسخ…'}</p>}
       {failure && <div className={styles.notice} role="alert"><p>{failure.message}</p>{failedReview && <><p>ارزیابی انتخاب‌شده حفظ شده است؛ تلاش دوباره همان درخواست را تکرار می‌کند.</p><Button onClick={() => submitReview()}>تلاش دوباره برای ثبت</Button></>}</div>}
-      <p className={styles.sessionHint}>Space: نمایش پاسخ · 1 تا 4: ارزیابی پس از دیدن پاسخ</p>
+      <p className={styles.sessionHint}>کلید فاصله: نمایش پاسخ · کلیدهای ۱ تا ۴: ارزیابی پس از دیدن پاسخ</p>
     </>}
   </main>;
 }

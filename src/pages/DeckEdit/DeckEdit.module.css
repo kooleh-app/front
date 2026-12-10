@@ -203,5 +203,16 @@
 .refreshing svg { animation: refresh-spin .8s linear infinite; }
 @keyframes refresh-spin { to { transform: rotate(360deg); } }
 .form select { width: 100%; min-width: 0; padding: .6rem; border: 1px solid var(--duo-gray); border-radius: .6rem; color: var(--duo-text); background: var(--duo-bg); }
+.classEmpty { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--duo-blue); border-radius: 12px; background: var(--duo-bg); }
+.classEmpty p { margin: 0; line-height: 1.9; }
+.classNotice { color: var(--duo-text); font-weight: 600; }
+.classForm { display: grid; gap: 10px; padding-top: 4px; border-top: 1px solid var(--duo-gray); }
+.classForm label { display: grid; gap: 8px; }
+.classForm input, .classForm textarea { width: 100%; min-width: 0; border: 1px solid var(--duo-gray); border-radius: 10px; padding: 5px 12px; background: var(--duo-bg); color: var(--duo-text); font: inherit; font-size: 1rem; line-height: 1.868; }
+.classForm textarea { resize: vertical; min-height: 40px; }
+.classFormActions { display: flex; gap: 10px; flex-wrap: wrap; }
+.classFormActions > button { flex: 1 1 180px; margin-top: 0; }
 .cardItem { align-items: start; flex-wrap: wrap; }
 .cardContent { flex: 1 1 12rem; }
+.dangerZone { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--duo-gray); }
+.dangerZone p { margin: 0; font-size: .9rem; }

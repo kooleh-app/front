@@ -153,7 +153,7 @@ export default function ResourcesPage() {
       <header className={styles.header}>
         <div>
           <h2>منابع آموزشی</h2>
-          <p>فایل‌های PDF و تصویر را خصوصی نگه دارید یا با اعضای یکی از گروه‌ها به اشتراک بگذارید.</p>
+          <p>فایل‌های PDF و تصویر را خصوصی نگه دارید یا با اعضای یکی از کلاس‌ها به اشتراک بگذارید.</p>
         </div>
       </header>
 
@@ -177,14 +177,14 @@ export default function ResourcesPage() {
               دسترسی
               <select value={form.visibility} onChange={(event) => setForm({ ...form, visibility: event.target.value, group: '' })}>
                 <option value="private">خصوصی</option>
-                <option value="group">اشتراک با گروه</option>
+                <option value="group">اشتراک با کلاس</option>
               </select>
             </label>
             {form.visibility === 'group' && (
               <label>
-                گروه
+                کلاس
                 <select value={form.group} onChange={(event) => setForm({ ...form, group: event.target.value })} required>
-                  <option value="">انتخاب گروه</option>
+                  <option value="">انتخاب کلاس</option>
                   {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
                 </select>
               </label>
@@ -204,8 +204,8 @@ export default function ResourcesPage() {
           <form onSubmit={applyFilters} className={styles.searchForm}>
             <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="جست‌وجوی عنوان یا توضیحات" />
             <label>نوع منبع<select value={filters.resource_type} onChange={(e) => setFilters({ ...filters, resource_type: e.target.value })}><option value="">همه انواع</option><option value="pdf">PDF</option><option value="image">تصویر</option></select></label>
-            <label>سطح دسترسی<select value={filters.visibility} onChange={(e) => setFilters({ ...filters, visibility: e.target.value })}><option value="">همه دسترسی‌ها</option><option value="private">خصوصی</option><option value="group">گروهی</option></select></label>
-            <label>گروه<select value={filters.group} onChange={(e) => setFilters({ ...filters, group: e.target.value })}><option value="">همه گروه‌ها</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
+            <label>سطح دسترسی<select value={filters.visibility} onChange={(e) => setFilters({ ...filters, visibility: e.target.value })}><option value="">همه دسترسی‌ها</option><option value="private">خصوصی</option><option value="group">کلاسی</option></select></label>
+            <label>کلاس<select value={filters.group} onChange={(e) => setFilters({ ...filters, group: e.target.value })}><option value="">همه کلاس‌ها</option>{groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
             <label className={styles.checkbox}><input type="checkbox" checked={filters.owned} onChange={(e) => setFilters({ ...filters, owned: e.target.checked })} />فقط منابع من</label>
             <Button size="sm" fullWidth={false}>اعمال فیلتر</Button>
           </form>
@@ -242,7 +242,7 @@ export default function ResourcesPage() {
                       اشتراک‌گذاری
                       <select value={sharingValue} onChange={(event) => setSharing(resource, event.target.value)} disabled={working === 'resource-' + resource.id}>
                         <option value="private">خصوصی</option>
-                        {groups.map((group) => <option key={group.id} value={'group:' + group.id}>گروه: {group.name}</option>)}
+                        {groups.map((group) => <option key={group.id} value={'group:' + group.id}>کلاس: {group.name}</option>)}
                       </select>
                     </label>
                     <Button size="sm" variant="danger" fullWidth={false} loading={working === 'resource-' + resource.id} onClick={() => deleteResource(resource)}>حذف منبع</Button>

@@ -122,6 +122,12 @@ button, a, input, select { touch-action: manipulation; }
 .publication p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .status-label { display: inline-block; font-size: .8rem; padding: .15rem .55rem; border: 1px solid var(--duo-gray); border-radius: .5rem; }
 .field-error { color: var(--duo-red); white-space: pre-wrap; overflow-wrap: anywhere; }
+.field-error p { margin: 0 0 .4rem; }
+.error-list { margin: 0; padding-inline-start: 1.25rem; line-height: 1.9; }
+.password-rules { margin: -.25rem 0 .5rem; color: var(--duo-text); font-size: .92rem; line-height: 1.9; }
+.password-rules p { margin: 0 0 .25rem; font-weight: 600; }
+.password-rules ul { margin: 0; padding-inline-start: 1.25rem; }
+.password-rules li::marker { color: var(--duo-green); }
 .plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .summary-box { background: var(--duo-bg); border: 1px solid var(--duo-gray); border-radius: 1rem; padding: 1rem; margin-block: 1rem; }
 .summary-box h2 { margin-top: 0; font-size: 1rem; }

@@ -33,7 +33,6 @@ export default function BulkCardEditor({ deckCode, username, existingCards, disa
   const prefix = useId();
   const activeCards = editingCard ? [editingCard] : cards;
   const checks = inspectBulkCards(activeCards, existingCards.filter((card) => card.id !== editingCard?.id));
-  const invalidCount = checks.filter((check) => check.front || check.back).length;
   const duplicateCount = checks.filter((check) => check.duplicate).length;
   const dirty = cards.some((card) => card.front || card.back);
 
@@ -111,13 +110,21 @@ export default function BulkCardEditor({ deckCode, username, existingCards, disa
     if (disabled) return;
     clearFeedback();
     setValidated(true);
-    if (!activeCards.length || activeCards.length > MAX_BULK_CARDS || invalidCount) {
+    const filledCards = activeCards.filter((card) => card.front.trim() || card.back.trim());
+    const filledInvalid = inspectBulkCards(filledCards, existingCards.filter((card) => card.id !== editingCard?.id))
+      .filter((check) => check.front || check.back).length;
+    if (!filledCards.length) {
+      setError('برای ثبت، روی کارت و پشت کارت را کامل کنید.');
+      focusRow(0, true);
+      return;
+    }
+    if (filledCards.length > MAX_BULK_CARDS || filledInvalid) {
       setError('برای هر کارت، روی کارت و پشت کارت را کامل کنید؛ ردیف‌های اضافی را حذف کنید.');
       focusRow(checks.findIndex((check) => check.front || check.back), true);
       return;
     }
     try {
-      const payload = activeCards.map(({ front, back }) => ({ front: front.trim(), back: back.trim() }));
+      const payload = filledCards.map(({ front, back }) => ({ front: front.trim(), back: back.trim() }));
       if (editingCard) {
         await onUpdate(payload[0]);
         setResult('تغییرات کارت ذخیره شد.');

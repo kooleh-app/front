@@ -9,6 +9,7 @@ export default function Button({
   className,
   children,
   loading = false,
+  loadingText,
   loadingType: _loadingType,
   ...props
 }) {
@@ -29,10 +30,12 @@ export default function Button({
       aria-busy={loading}
       {...restProps}
     >
-      <span className={clsx(styles.content, loading && styles.contentHidden)}>
-        {children}
-      </span>
-      {loading && <span className={styles.spinner} aria-hidden="true" />}
+      {loading && loadingText ? <span className={styles.loadingLabel}><span className={styles.spinnerInline} aria-hidden="true" />{loadingText}</span> : <>
+        <span className={clsx(styles.content, loading && styles.contentHidden)}>
+          {children}
+        </span>
+        {loading && <span className={styles.spinner} aria-hidden="true" />}
+      </>}
     </button>
   );
 }

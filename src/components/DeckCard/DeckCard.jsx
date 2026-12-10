@@ -59,6 +59,7 @@ export default function DeckCard({ deck, group, onChange, onToggleFollow, varian
   if (dashboard) {
     const busy = Boolean(working) || publicationBusy;
     const showPublication = editable && Boolean(deck.group);
+    const draft = Boolean(deck.group) && deck.publication_status === 'draft';
     const hasMenu = editable || available;
     const closeMenu = () => { setMenuStart(null); trigger.current?.focus(); };
     const choose = (action) => { closeMenu(); action(); };
@@ -74,7 +75,7 @@ export default function DeckCard({ deck, group, onChange, onToggleFollow, varian
     };
     return <article className={`${styles.card} ${styles.dashboard}`} aria-busy={busy}>
       <div className={styles.dashboardHeader}>
-        <h3 className={styles.title}>{deck.title}</h3>
+        <h3 className={styles.title}>{deck.title}{draft && <span className={styles.draftBadge}>پیش‌نویس</span>}</h3>
         {hasMenu && <div className={styles.menuAnchor} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setMenuStart(null); }}>
           <button type="button" ref={trigger} className={styles.menuTrigger} aria-label={`گزینه‌های ${deck.title}`} aria-haspopup="menu" aria-expanded={menuStart != null} aria-controls={menuStart != null ? menuId : undefined} aria-disabled={busy || undefined}
             onClick={() => { if (!busy) setMenuStart(menuStart == null ? 'first' : null); }}
@@ -102,8 +103,13 @@ export default function DeckCard({ deck, group, onChange, onToggleFollow, varian
         {deck.description.trim().length > 60 && <button type="button" disabled={busy} className={styles.more} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'کمتر' : 'بیشتر'}</button>}
       </>}
       <div className={styles.dashboardActions}>
-        {available && <Button size="sm" className={styles.primary} disabled={busy} loading={working === 'start'} onClick={() => state.studying ? navigate(`/study/${deck.code}`) : run('start')}>{state.studying ? 'مرور' : 'شروع مطالعه'}</Button>}
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => navigate(`/deck/${deck.code}`)}>مشاهده کارت‌ها</Button>
+        {draft ? <>
+          <Button size="sm" className={styles.primary} disabled={busy} onClick={() => edit('details')}>ادامهٔ ویرایش</Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setPublicationOpen(true)}>انتشار برای کلاس</Button>
+        </> : <>
+          {available && <Button size="sm" className={styles.primary} disabled={busy} loading={working === 'start'} onClick={() => state.studying ? navigate(`/study/${deck.code}`) : run('start')}>{state.studying ? 'مرور' : 'شروع مطالعه'}</Button>}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => navigate(`/deck/${deck.code}`)}>مشاهده کارت‌ها</Button>
+        </>}
       </div>
       {publicationOpen && showPublication && <div ref={publicationPanel} tabIndex={-1} onKeyDown={(event) => {
         if (event.key === 'Escape' && !publicationBusy) { setPublicationOpen(false); closeMenu(); }

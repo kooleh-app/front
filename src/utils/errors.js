@@ -23,6 +23,33 @@ export function errorMessage(error) {
   if (error?.status >= 500) return 'ارتباط با سرور دچار مشکل شده است. دوباره تلاش کنید.';
   return error?.message || 'دریافت اطلاعات انجام نشد. دوباره تلاش کنید.';
 }
+
+const friendlyValidation = [
+  [/password is too common/i, 'این رمز بسیار رایج است؛ رمز دیگری انتخاب کنید.'],
+  [/password is entirely numeric/i, 'رمز نباید فقط عدد باشد؛ حرف و رقم را ترکیب کنید.'],
+  [/password is too short.*8 characters/i, 'رمز باید حداقل ۸ نویسه باشد.'],
+  [/password is too similar to the (email|username)/i, 'رمز نباید شبیه ایمیل یا نام کاربری شما باشد.'],
+  [/two password fields didn.?t match/i, 'تکرار رمز با رمز یکسان نیست.'],
+  [/already registered with this e-?mail/i, 'حسابی با این ایمیل از قبل ساخته شده است.'],
+  [/enter a valid e-?mail/i, 'ایمیل معتبر نیست.'],
+  [/this field is required/i, 'این فیلد الزامی است.'],
+];
+const localizedValidation = (message) => {
+  const text = String(message || '').trim();
+  return friendlyValidation.find(([pattern]) => pattern.test(text))?.[1] || text;
+};
+
+export function formErrorMessages(error) {
+  const details = error?.details;
+  const raw = [];
+  for (const key of ['non_field_errors', 'password', 'password1', 'email']) {
+    const value = details?.[key];
+    if (Array.isArray(value)) raw.push(...value);
+    else if (typeof value === 'string' && value.trim()) raw.push(value);
+  }
+  if (!raw.length && error?.message) raw.push(errorMessage(error));
+  return [...new Set(raw.map(localizedValidation).filter(Boolean))];
+}
 export const publicationLabel = (status) => ({ draft: 'پیش‌نویس', pending: 'در انتظار تأیید', published: 'منتشرشده', rejected: 'ردشده' }[status] || '');
 export const persianDate = (value, timezone = 'Asia/Tehran') => {
   if (!value) return 'بدون موعد';

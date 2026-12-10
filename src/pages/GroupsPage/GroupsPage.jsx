@@ -1,6 +1,6 @@
 import { setDashboardCache } from '../../state/dashboardCache';
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { backendApi } from '../../services/backendApi';
 import { groupService } from '../../services/groupService';
 import { useToast } from '../../hooks/useToast';
@@ -14,13 +14,14 @@ const rows = (data) => (Array.isArray(data) ? data : data?.results || []);
 
 export default function GroupsPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [groups, setGroups] = useState([]);
   const [invitations, setInvitations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(null);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const { showToast } = useToast();
-  const [showModal, setShowModal] = useState(false);
+  const [showModal, setShowModal] = useState(() => searchParams.get('create') === '1');
   const [formData, setFormData] = useState({ name: '', description: '', is_public: false });
   const [submitting, setSubmitting] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
@@ -66,7 +67,7 @@ export default function GroupsPage() {
       const endpoint = group.isMember ? 'leave' : 'join';
       await backendApi.groups[endpoint](group.id);
       setDashboardCache(null);
-      showToast(group.isMember ? 'از گروه خارج شدی' : 'عضویت انجام شد', 'success');
+      showToast(group.isMember ? 'از کلاس خارج شدی' : 'عضویت انجام شد', 'success');
       await fetchGroups();
       if (group.isMember) setSelectedGroup(null);
     } catch (err) {
@@ -102,7 +103,7 @@ export default function GroupsPage() {
     try {
       await backendApi.invitations.accept(invitation.id);
       setDashboardCache(null);
-      showToast('عضویت در گروه انجام شد', 'success');
+      showToast('عضویت در کلاس انجام شد', 'success');
       await Promise.all([fetchInvitations(), fetchGroups()]);
     } catch (err) {
       showToast(err.message, 'error');
@@ -119,13 +120,13 @@ export default function GroupsPage() {
 
   const closeModal = () => { if (!submitting) setShowModal(false); };
   const deleteGroup = async (group) => {
-    if (!canDeleteGroup(group) || !window.confirm('گروه و اطلاعات وابسته به آن حذف شوند؟')) return;
+    if (!canDeleteGroup(group) || !window.confirm('کلاس و اطلاعات وابسته به آن حذف شوند؟')) return;
     setActionLoading(group.id);
     try {
       await backendApi.groups.destroy(group.id);
       setSelectedGroup(null);
       await Promise.all([fetchGroups(), fetchInvitations()]);
-      showToast('گروه حذف شد', 'success');
+      showToast('کلاس حذف شد', 'success');
     } catch (err) { showToast(err.message, 'error'); }
     finally { setActionLoading(null); }
   };
@@ -133,7 +134,7 @@ export default function GroupsPage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!formData.name.trim()) {
-      showToast('لطفاً نام گروه را وارد کنید', 'error');
+      showToast('لطفاً نام کلاس را وارد کنید', 'error');
       return;
     }
     setSubmitting(true);
@@ -144,7 +145,7 @@ export default function GroupsPage() {
         description: formData.description.trim(),
         is_public: formData.is_public,
       });
-      showToast(editingGroup ? 'گروه ذخیره شد' : 'گروه جدید ایجاد شد', 'success');
+      showToast(editingGroup ? 'کلاس ذخیره شد' : 'کلاس جدید ایجاد شد', 'success');
       setShowModal(false);
       await fetchGroups();
     } catch (err) {
@@ -154,7 +155,7 @@ export default function GroupsPage() {
     }
   };
 
-  if (loading) return <div className={styles.loading}>در حال بارگذاری گروه‌ها...</div>;
+  if (loading) return <div className={styles.loading}>در حال بارگذاری کلاس‌ها...</div>;
 
   return (
     <div className={styles.container}>
@@ -170,8 +171,8 @@ export default function GroupsPage() {
 
       {error && <div role="alert">{error}<Button onClick={fetchGroups}>تلاش دوباره</Button></div>}
       <div className={styles.header}>
-        <h2>گروه‌های من</h2>
-        <Button size="sm" fullWidth={false} variant="primary" onClick={() => openModal()}>➕ گروه جدید</Button>
+        <h2>کلاس‌های من</h2>
+        <Button size="sm" fullWidth={false} variant="primary" onClick={() => openModal()}>➕ کلاس جدید</Button>
       </div>
 
       {invitations.filter((invitation) => invitation.status === 'pending').length > 0 && (
@@ -199,7 +200,7 @@ export default function GroupsPage() {
 
       {groups.length === 0 && !invitations.some((invitation) => invitation.status === 'pending') && (
         <div className={styles.empty}>
-          <p>هنوز عضو هیچ گروهی نیستی</p>
+          <p>هنوز عضو هیچ کلاسی نیستی</p>
         </div>
       )}
 
@@ -218,7 +219,7 @@ export default function GroupsPage() {
               }}
               role={group.isMember ? 'link' : undefined}
               tabIndex={group.isMember ? 0 : undefined}
-              aria-label={group.isMember ? `ورود به گروه ${group.name}` : undefined}
+              aria-label={group.isMember ? `ورود به کلاس ${group.name}` : undefined}
             >
               <div className={styles.cardHeader}>
                 <div className={styles.avatar} style={{ backgroundColor: group.accent }}>
@@ -237,17 +238,17 @@ export default function GroupsPage() {
               {group.description && <p className={styles.description}>{group.description}</p>}
 
               <div className={styles.cardActions} onClick={(event) => event.stopPropagation()}>
-                {canEditGroup(group) && <Button size="sm" fullWidth={false} variant="outline" onClick={() => openModal(group)}>ویرایش گروه</Button>}
-                {canDeleteGroup(group) && <Button size="sm" fullWidth={false} variant="danger" loading={actionLoading === group.id} onClick={() => deleteGroup(group)}>حذف گروه</Button>}
+                {canEditGroup(group) && <Button size="sm" fullWidth={false} variant="outline" onClick={() => openModal(group)}>ویرایش کلاس</Button>}
+                {canDeleteGroup(group) && <Button size="sm" fullWidth={false} variant="danger" loading={actionLoading === group.id} onClick={() => deleteGroup(group)}>حذف کلاس</Button>}
 
                 {group.is_public && !group.isMember && (
                   <Button size="sm" variant="primary" fullWidth={false} onClick={() => handleToggleMembership(group)} loading={actionLoading === group.id}>
-                    ✅ عضویت در گروه
+                    ✅ عضویت در کلاس
                   </Button>
                 )}
                 {group.isMember && group.current_role !== 'owner' && (
                   <Button size="sm" variant="outline" fullWidth={false} onClick={() => handleToggleMembership(group)} loading={actionLoading === group.id}>
-                    خروج از گروه
+                    خروج از کلاس
                   </Button>
                 )}
                 {group.isMember && (
@@ -263,11 +264,11 @@ export default function GroupsPage() {
 
       {showModal && (
         <div className={styles.modalOverlay} onClick={closeModal}>
-          <div role="dialog" aria-modal="true" aria-label={editingGroup ? 'ویرایش گروه' : 'ایجاد گروه'} className={styles.modalContent} onClick={(event) => event.stopPropagation()}>
-            <h3>{editingGroup ? 'ویرایش گروه' : 'ایجاد گروه جدید'}</h3>
+          <div role="dialog" aria-modal="true" aria-label={editingGroup ? 'ویرایش کلاس' : 'ایجاد کلاس'} className={styles.modalContent} onClick={(event) => event.stopPropagation()}>
+            <h3>{editingGroup ? 'ویرایش کلاس' : 'ایجاد کلاس جدید'}</h3>
             <form onSubmit={handleSubmit}>
               <div className={styles.formGroup}>
-                <label htmlFor="group-name">نام گروه</label>
+                <label htmlFor="group-name">نام کلاس</label>
                 <input id="group-name" type="text" maxLength={100} value={formData.name} onChange={(event) => setFormData({ ...formData, name: event.target.value })} required />
               </div>
               <div className={styles.formGroup}>

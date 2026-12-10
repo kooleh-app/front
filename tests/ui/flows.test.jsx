@@ -14,17 +14,22 @@ import DeckEdit from '../../src/pages/DeckEdit/DeckEdit';
 import DashboardHome from '../../src/pages/DashboardHome/DashboardHome';
 import Study from '../../src/pages/Study/Study';
 import PageHeader from '../../src/components/Layout/PageHeader';
+import Sidebar from '../../src/components/Layout/Sidebar';
+import BottomNav from '../../src/components/Layout/BottomNav';
+import { ThemeContext } from '../../src/contexts/theme-context';
 import PublicationActions from '../../src/components/PublicationActions/PublicationActions';
 import InviteLinks from '../../src/components/InviteLinks/InviteLinks';
 import GroupMembersModal from '../../src/components/GroupMembersModal/GroupMembersModal';
 import ClassPage from '../../src/pages/ClassPage/ClassPage';
+import GroupsPage from '../../src/pages/GroupsPage/GroupsPage';
 import { ToastProvider } from '../../src/contexts/ToastContext';
 
 vi.mock('../../src/services/backendApi', () => ({ backendApi: {
   auth: { register: vi.fn(), verifyEmail: vi.fn(), resendEmail: vi.fn(), token: vi.fn(), google: vi.fn() },
   profile: { me: vi.fn() }, home: vi.fn(),
   inviteLinks: { preview: vi.fn(), accept: vi.fn() },
-  groups: { list: vi.fn(), retrieve: vi.fn(), day: vi.fn(), inviteLinks: vi.fn(), createInviteLink: vi.fn(), revokeInviteLink: vi.fn() },
+  groups: { list: vi.fn(), retrieve: vi.fn(), create: vi.fn(), day: vi.fn(), inviteLinks: vi.fn(), createInviteLink: vi.fn(), revokeInviteLink: vi.fn() },
+  invitations: { list: vi.fn(), accept: vi.fn(), revoke: vi.fn() },
   categories: { list: vi.fn(), decks: vi.fn() }, subjects: { list: vi.fn() },
   flashcards: { list: vi.fn(), create: vi.fn(), bulkAdd: vi.fn(), partialUpdate: vi.fn() },
   decks: { list: vi.fn(), retrieve: vi.fn(), create: vi.fn(), partialUpdate: vi.fn(), submit: vi.fn(), publish: vi.fn(), reject: vi.fn(), toggleFollow: vi.fn(), reading: vi.fn() },
@@ -119,18 +124,62 @@ describe('dashboard acceptance', () => {
     expect(screen.queryByTestId('onboarding-pointer')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/deck/new');
   });
+  it('keeps the author class draft on the dashboard with a draft badge and next actions', async () => {
+    backendApi.home.mockResolvedValue({ ...home, decks: [deck] });
+    openDashboard();
+    await screen.findByRole('heading', { name: /دستهٔ آزمایشی/ });
+    expect(screen.getByText('پیش‌نویس')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'ادامهٔ ویرایش' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'انتشار برای کلاس' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'انتشار برای کلاس' }));
+    await screen.findByRole('button', { name: 'ارسال برای تأیید' });
+    await userEvent.click(screen.getByRole('button', { name: 'ادامهٔ ویرایش' }));
+    expect(screen.getByTestId('location').textContent).toBe('/deck/ABC/edit?section=details');
+  });
   it('hides the onboarding pointer once the user has a deck', async () => {
     backendApi.home.mockResolvedValue({ ...home, decks: [publishedDeck] });
     openDashboard();
     await screen.findByRole('heading', { name: publishedDeck.title });
     expect(screen.getByRole('link', { name: 'ساخت دسته' })).toBeTruthy();
-    expect(screen.queryByTestId('onboarding-pointer')).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId('onboarding-pointer')).toBeNull());
   });
   it('hides the onboarding pointer when the key is already set', async () => {
     localStorage.setItem('kooleh:onboarding:create-fab', '1');
     openDashboard();
     await screen.findByText(/هنوز دسته‌ای نداری/);
     expect(screen.queryByTestId('onboarding-pointer')).toBeNull();
+  });
+  it('guides a new user through class, deck, cards and publishing', async () => {
+    openDashboard();
+    await screen.findByRole('heading', { name: 'از کجا شروع کنم؟' });
+    const progress = screen.getByRole('progressbar', { name: 'پیشرفت راهنمای شروع' });
+    expect(progress.getAttribute('aria-valuenow')).toBe('0');
+    expect(screen.getByRole('link', { name: 'ساخت کلاس' }).getAttribute('href')).toBe('/groups?create=1');
+    expect(screen.getByRole('link', { name: 'شروع ساخت دسته' }).getAttribute('href')).toBe('/deck/new');
+    expect(screen.getByText('کلاس بساز').closest('li').getAttribute('aria-current')).toBe('step');
+  });
+  it('marks the class step done and points to deck creation next', async () => {
+    backendApi.groups.list.mockResolvedValue([member]);
+    openDashboard();
+    await screen.findByRole('heading', { name: 'از کجا شروع کنم؟' });
+    await waitFor(() => expect(screen.getByRole('progressbar', { name: 'پیشرفت راهنمای شروع' }).getAttribute('aria-valuenow')).toBe('1'));
+    expect(screen.getByText('کلاس بساز').closest('li').getAttribute('aria-current')).toBeNull();
+    expect(screen.getByText('دسته بساز').closest('li').getAttribute('aria-current')).toBe('step');
+    expect(screen.queryByRole('link', { name: 'ساخت کلاس' })).toBeNull();
+  });
+  it('hides the start guide once all four steps are complete', async () => {
+    backendApi.groups.list.mockResolvedValue([member]);
+    backendApi.home.mockResolvedValue({ ...home, decks: [{ ...publishedDeck, card_count: 3, publication_status: 'published' }] });
+    openDashboard();
+    await screen.findByRole('heading', { name: publishedDeck.title });
+    expect(screen.queryByRole('heading', { name: 'از کجا شروع کنم؟' })).toBeNull();
+  });
+  it('dismisses the start guide for good', async () => {
+    openDashboard();
+    await screen.findByRole('heading', { name: 'از کجا شروع کنم؟' });
+    await userEvent.click(screen.getByRole('button', { name: 'بستن راهنمای شروع' }));
+    expect(localStorage.getItem('kooleh:onboarding:deck-guide')).toBe('1');
+    expect(screen.queryByRole('heading', { name: 'از کجا شروع کنم؟' })).toBeNull();
   });
   it('isolates groups failure and retries only that section', async () => {
     backendApi.home.mockResolvedValue({ ...home, decks: [publishedDeck] });
@@ -214,6 +263,19 @@ describe('dashboard acceptance', () => {
     expect(backendApi.study.enrollment).toHaveBeenCalledWith('NEW', true);
     expect(screen.getByTestId('location').textContent).toBe('/study/NEW');
   });
+  it('renders the day schedule trigger as an icon-only button and hints it once', async () => {
+    localStorage.removeItem('kooleh:onboarding:today-schedule');
+    openDashboard();
+    const button = await screen.findByRole('button', { name: 'برنامهٔ امروز' });
+    expect(button.textContent.trim()).toBe('');
+    expect(button.getAttribute('title')).toBe('برنامهٔ امروز');
+    expect(screen.getByRole('note').textContent).toBe('برنامهٔ امروز');
+    await userEvent.click(button);
+    await screen.findByRole('dialog');
+    expect(localStorage.getItem('kooleh:onboarding:today-schedule')).toBe('1');
+    expect(screen.queryByRole('note')).toBeNull();
+    localStorage.removeItem('kooleh:onboarding:today-schedule');
+  });
 });
 describe('invitation and account flows', () => {
   it('preserves destination through registration and email verification without joining or signing in', async () => {
@@ -234,6 +296,24 @@ describe('invitation and account flows', () => {
     expect(backendApi.auth.verifyEmail).toHaveBeenCalledWith('email-key');
     expect(backendApi.inviteLinks.accept).not.toHaveBeenCalled();
     expect(pendingInvite()).toBe(`/invite/${token}`);
+  });
+  it('shows password rules before typing and translates backend password errors without technical keys', async () => {
+    backendApi.auth.register.mockRejectedValue({
+      status: 400,
+      message: 'non_field_errors: This password is too common.، This password is entirely numeric.',
+      details: { non_field_errors: ['This password is too common.', 'This password is entirely numeric.'] },
+    });
+    const user = userEvent.setup();
+    mount(<Account />, { path: '/register', route: '/register', auth: {} });
+    expect(screen.getByText('حداقل ۸ نویسه باشد.')).toBeTruthy();
+    await user.type(screen.getByLabelText('ایمیل'), 'student@example.test');
+    await user.type(screen.getByLabelText('رمز عبور'), '12345678');
+    await user.click(screen.getByRole('button', { name: 'ثبت‌نام' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('این رمز بسیار رایج است');
+    expect(alert.textContent).toContain('رمز نباید فقط عدد باشد');
+    expect(alert.textContent).not.toContain('non_field_errors');
+    expect(alert.textContent).not.toContain('This password');
   });
   it('previews only; accepts once after an explicit click and clears return destination', async () => {
     backendApi.inviteLinks.preview.mockResolvedValue({ group_name: 'کلاس اول', group_description: '<b>متن ساده</b>', invite_destination: `/invite/${token}` });
@@ -256,6 +336,13 @@ describe('invitation and account flows', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('ظرفیت');
     expect(screen.queryByRole('button', { name: /پذیرش/ })).toBe(null);
   });
+  it('shows persistent labels for both login fields instead of placeholder-only', () => {
+    mount(<Login />, { path: '/login', route: '/login', auth: {} });
+    expect(screen.getByText('نام کاربری یا ایمیل')).toBeTruthy();
+    expect(screen.getByText('رمز عبور')).toBeTruthy();
+    expect(screen.getByLabelText('نام کاربری یا ایمیل')).toBeTruthy();
+    expect(screen.getByLabelText('رمز عبور')).toBeTruthy();
+  });
   it('logs in with email and returns to invitation; renders no private destination externally', async () => {
     rememberInvite(`/invite/${token}`);
     backendApi.auth.token.mockResolvedValue({ access: 'access', refresh: 'refresh', user: { username: 'student' } });
@@ -277,6 +364,11 @@ describe('publication and lists', () => {
     await userEvent.click(screen.getByRole('button', { name: 'ارسال برای تأیید' }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ publication_status: 'pending' })));
   });
+  it('shows owners only the publish action for their own draft', () => {
+    mount(<PublicationActions content={deck} group={manager} />);
+    expect(screen.getByRole('button', { name: 'انتشار', exact: true })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'ارسال برای تأیید' })).toBe(null);
+  });
   it('requires rejection reason and exposes publish/reject only to managers', async () => {
     backendApi.decks.reject.mockResolvedValue({ ...deck, publication_status: 'rejected' });
     mount(<PublicationActions content={{ ...deck, publication_status: 'pending' }} group={manager} />);
@@ -284,6 +376,11 @@ describe('publication and lists', () => {
     await userEvent.type(screen.getByLabelText('دلیل رد'), 'سؤال را روشن‌تر بنویسید');
     await userEvent.click(screen.getByRole('button', { name: 'ثبت رد پیشنهاد' }));
     await waitFor(() => expect(backendApi.decks.reject).toHaveBeenCalledWith('ABC', 'سؤال را روشن‌تر بنویسید'));
+  });
+  it('renders approver and editor usernames instead of numeric ids', () => {
+    mount(<PublicationActions content={{ ...deck, publication_status: 'published', approved_at: '2026-12-06T00:00:00Z', approved_by: 'teacher', last_edited_by: 'editor', updated_at: '2026-12-06T00:00:00Z' }} group={manager} />);
+    expect(screen.getByText(/تأیید:/).textContent).toContain('teacher');
+    expect(screen.getByText(/آخرین ویرایش:/).textContent).toContain('editor');
   });
   it('retains filters across pages and resets page when filter changes', async () => {
     backendApi.decks.list.mockResolvedValue({ count: 42, results: [], previous: 'page=1', next: 'page=3' });
@@ -303,6 +400,19 @@ describe('publication and lists', () => {
     await userEvent.click(screen.getAllByRole('button', { name: 'نمایش پاسخ' })[0]);
     expect(screen.getByText('<b>پاسخ</b>').querySelector('b')).toBe(null);
     expect(backendApi.flashcards.list).toHaveBeenCalledTimes(2);
+  });
+  it('ignores an empty extra card row when saving', async () => {
+    backendApi.decks.retrieve.mockResolvedValue(deck);
+    backendApi.flashcards.list.mockResolvedValue({ results: [], next: null });
+    backendApi.flashcards.create.mockResolvedValue({ id: 9, position: 0, front: 'پرسش', back: 'پاسخ' });
+    mount(<DeckEdit />, { path: '/deck/ABC/edit', route: '/deck/:code/edit' });
+    await screen.findByLabelText('روی کارت');
+    await userEvent.click(screen.getByRole('button', { name: '+ افزودن کارت دیگر' }));
+    await userEvent.type(screen.getAllByLabelText('روی کارت')[0], 'پرسش');
+    await userEvent.type(screen.getAllByLabelText('پشت کارت')[0], 'پاسخ');
+    await userEvent.click(screen.getByRole('button', { name: 'ثبت ۲ کارت' }));
+    await waitFor(() => expect(backendApi.flashcards.create).toHaveBeenCalledWith({ deck: 'ABC', front: 'پرسش', back: 'پاسخ' }));
+    expect(screen.queryByRole('alert')).toBe(null);
   });
   it('keeps home summary separate from full lists and uses full count, not queue length', async () => {
     backendApi.home.mockResolvedValue({ due_count: 42, review_count: 3, recall_count: 2, new_remaining: 7, decks: [], assignments: [], today: [], links: {} });
@@ -341,7 +451,26 @@ describe('creation and privacy boundaries', () => {
     expect(screen.queryByRole('option', { name: 'قدیمی' })).toBe(null);
     await userEvent.selectOptions(screen.getByLabelText('درس'), '2');
     await userEvent.click(screen.getByRole('button', { name: 'ذخیره و ادامه' }));
-    await waitFor(() => expect(backendApi.decks.create).toHaveBeenCalledWith({ title: 'دسته جدید', description: '', category_ids: [], visibility: 'class', group: 1, subject: 2 }));
+    await waitFor(() => expect(backendApi.decks.create).toHaveBeenCalledWith({ title: 'دسته جدید', description: '', visibility: 'class', group: 1, subject: 2 }));
+  });
+  it('offers inline class creation from the class empty state and keeps the draft', async () => {
+    backendApi.groups.list.mockResolvedValueOnce([]).mockResolvedValue([{ id: 7, name: 'کلاس هفتم', is_member: true }]);
+    backendApi.groups.create.mockResolvedValue({ id: 7, name: 'کلاس هفتم' });
+    mount(<DeckEdit />, { path: '/deck/new', route: '/deck/new' });
+    await screen.findByLabelText('عنوان');
+    await userEvent.type(screen.getByLabelText('عنوان'), 'دسته جدید');
+    await userEvent.selectOptions(screen.getByLabelText('مقصد دسته'), 'class');
+    await screen.findByText(/هنوز کلاسی نساخته‌اید/);
+    expect(screen.getByRole('button', { name: 'ذخیره و ادامه' }).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'ساخت کلاس' }));
+    await userEvent.type(screen.getByLabelText('نام کلاس'), 'کلاس هفتم');
+    await userEvent.click(screen.getByRole('button', { name: 'ساخت و انتخاب کلاس' }));
+    await waitFor(() => expect(backendApi.groups.create).toHaveBeenCalledWith({ name: 'کلاس هفتم', description: '', is_public: false }));
+    await screen.findByRole('option', { name: 'کلاس هفتم' });
+    expect(screen.getByLabelText('کلاس').value).toBe('7');
+    expect(screen.getByLabelText('عنوان').value).toBe('دسته جدید');
+    expect(screen.getByText(/کلاس «کلاس هفتم» ساخته شد و انتخاب شد/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'ذخیره و ادامه' }).disabled).toBe(false);
   });
   it('does not fetch internal content for a nonmember, even for a public class', async () => {
     backendApi.groups.retrieve.mockResolvedValue({ ...member, is_member: false, current_role: null, is_public: true });
@@ -373,5 +502,43 @@ describe('creation and privacy boundaries', () => {
     expect(dialog.contains(document.activeElement)).toBe(true);
     await userEvent.keyboard('{Escape}'); expect(onClose).toHaveBeenCalledTimes(1);
     view.unmount(); expect(document.activeElement).toBe(trigger); trigger.remove();
+  });
+});
+
+describe('main navigation discovery', () => {
+  function mountNav(element) {
+    return render(<MemoryRouter><ThemeContext.Provider value={{ theme: 'dark', toggleTheme: vi.fn() }}><AuthContext.Provider value={{ logout: vi.fn() }}>{element}</AuthContext.Provider></ThemeContext.Provider></MemoryRouter>);
+  }
+  it('exposes the resources page from the desktop sidebar', () => {
+    mountNav(<Sidebar />);
+    expect(screen.getByRole('link', { name: /منابع/ }).getAttribute('href')).toBe('/resources');
+  });
+  it('exposes the resources page from the mobile bottom navigation', () => {
+    mountNav(<BottomNav />);
+    expect(screen.getByRole('link', { name: 'منابع آموزشی' }).getAttribute('href')).toBe('/resources');
+  });
+  it('labels the classes destination as «کلاس‌ها» in navigation', () => {
+    mountNav(<Sidebar />);
+    expect(screen.getByRole('link', { name: /کلاس‌ها/ }).getAttribute('href')).toBe('/groups');
+    mountNav(<BottomNav />);
+    expect(screen.getByRole('link', { name: 'کلاس‌ها' }).getAttribute('href')).toBe('/groups');
+  });
+});
+
+describe('class terminology', () => {
+  beforeEach(() => {
+    backendApi.invitations.list.mockResolvedValue([]);
+    backendApi.groups.inviteLinks.mockResolvedValue([]);
+  });
+  it('uses «کلاس» consistently on the classes page', async () => {
+    mount(<GroupsPage />, { path: '/groups', route: '/groups' });
+    expect(await screen.findByRole('heading', { name: 'کلاس‌های من' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /کلاس جدید/ })).toBeTruthy();
+    expect(screen.queryByText(/گروه/)).toBeNull();
+  });
+  it('uses «کلاس» in the member dialog invitations', () => {
+    mount(<GroupMembersModal group={{ ...member, current_role: 'admin', isMember: true, members: [], invitations: [] }} onClose={vi.fn()} />);
+    expect(screen.getByText('دعوت به کلاس خصوصی')).toBeTruthy();
+    expect(screen.queryByText(/گروه/)).toBeNull();
   });
 });
