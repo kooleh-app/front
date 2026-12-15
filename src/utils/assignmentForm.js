@@ -111,6 +111,33 @@ export function assignmentDeadline(task, timezone = 'Asia/Tehran') {
   return `${persianDate(task.ends_at, timezone)}، ساعت ${time}`;
 }
 
+const datePartsInZone = (date, timeZone) => Object.fromEntries(new Intl.DateTimeFormat('en-CA-u-ca-gregory-nu-latn', {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+}).formatToParts(date).filter(({ type }) => ['year', 'month', 'day'].includes(type)).map(({ type, value }) => [type, value]));
+
+// A compact, scannable view of the deadline for lists. The full label stays available
+// through assignmentDeadline so both views always describe the same server value.
+export function assignmentDueInfo(task, timezone = 'Asia/Tehran') {
+  if (!task?.due_date && !task?.ends_at) return null;
+  const dateOnly = Boolean(task.due_date);
+  const source = dateOnly ? new Date(`${task.due_date}T12:00:00Z`) : new Date(task.ends_at);
+  if (Number.isNaN(source.getTime())) return null;
+  const zone = dateOnly ? 'UTC' : timezone;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+    timeZone: zone, weekday: 'long', day: 'numeric', month: 'short',
+  }).formatToParts(source).filter(({ type }) => ['weekday', 'day', 'month'].includes(type)).map(({ type, value }) => [type, value]));
+  const rawTime = task.due_time || (dateOnly ? null : new Intl.DateTimeFormat('fa-IR', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(source));
+  const time = rawTime ? String(rawTime).slice(0, 5).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[digit]) : null;
+  const key = datePartsInZone(source, timezone);
+  const dateKey = dateOnly ? task.due_date : `${key.year}-${key.month}-${key.day}`;
+  return { ...parts, time, dateKey, label: assignmentDeadline(task, timezone) };
+}
+
+export function todayInZone(timezone = 'Asia/Tehran') {
+  const parts = datePartsInZone(new Date(), timezone);
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 export function assignmentErrors(error) {
   if (error.fields) return error.fields;
   const fields = {};

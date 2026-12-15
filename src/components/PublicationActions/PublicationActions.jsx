@@ -6,7 +6,7 @@ import { errorMessage, publicationLabel, persianDate } from '../../utils/errors'
 import { setDashboardCache } from '../../state/dashboardCache';
 import { assignmentsChanged } from '../../state/assignments';
 import Button from '../Button/Button';
-export default function PublicationActions({ content, group, resource = 'decks', onChange, onBusyChange, onAccessLost }) {
+export default function PublicationActions({ content, group, resource = 'decks', onChange, onBusyChange, onAccessLost, disabled = false }) {
   const { user } = useContext(AuthContext);
   const [working, setWorking] = useState('');
   const [rejecting, setRejecting] = useState(false);
@@ -33,13 +33,13 @@ export default function PublicationActions({ content, group, resource = 'decks',
     {content.approved_at && <p>تأیید: {persianDate(content.approved_at)}{content.approved_by ? ` · ${content.approved_by}` : ''}</p>}
     {content.last_edited_by && <p>آخرین ویرایش: {content.last_edited_by} · {persianDate(content.updated_at)}</p>}
     <div className="inline-actions">
-      {author && !manager && ['draft', 'rejected'].includes(status) && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'submit'} loadingText="در حال ارسال…" onClick={() => run('submit')}>ارسال برای تأیید</Button>}
-      {manager && status !== 'published' && <Button fullWidth={false} size="sm" disabled={Boolean(working)} loading={working === 'publish'} loadingText="در حال انتشار…" onClick={() => run('publish')}>انتشار</Button>}
-      {manager && status === 'pending' && <Button fullWidth={false} size="sm" variant="outline" disabled={Boolean(working)} onClick={() => setRejecting(!rejecting)}>رد پیشنهاد</Button>}
+      {author && !manager && ['draft', 'rejected'].includes(status) && <Button fullWidth={false} size="sm" disabled={disabled || Boolean(working)} loading={working === 'submit'} loadingText="در حال ارسال…" onClick={() => run('submit')}>ارسال برای تأیید</Button>}
+      {manager && status !== 'published' && <Button fullWidth={false} size="sm" disabled={disabled || Boolean(working)} loading={working === 'publish'} loadingText="در حال انتشار…" onClick={() => run('publish')}>انتشار</Button>}
+      {manager && status === 'pending' && <Button fullWidth={false} size="sm" variant="outline" disabled={disabled || Boolean(working)} onClick={() => setRejecting(!rejecting)}>رد پیشنهاد</Button>}
     </div>
     {rejecting && <form className="form-stack" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) run('reject'); else setError('دلیل رد را وارد کنید.'); }}>
       <label>دلیل رد<textarea value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={5000} /></label>
-      <Button type="submit" loading={working === 'reject'} disabled={Boolean(working)}>ثبت رد پیشنهاد</Button>
+      <Button type="submit" loading={working === 'reject'} disabled={disabled || Boolean(working)}>ثبت رد پیشنهاد</Button>
     </form>}
     {error && <p role="alert" className="field-error">{error}</p>}
   </section>;

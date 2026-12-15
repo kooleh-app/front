@@ -7,10 +7,10 @@ import { errorMessage, publicationLabel } from '../../utils/errors';
 import { backendApi } from '../../services/backendApi';
 import { useRemote } from '../../hooks/useRemote';
 import Button from '../../components/Button/Button';
-import Loader from '../../components/Loader/Loader';
+import ButtonLink from '../../components/Button/ButtonLink';
 import { AuthContext } from '../../contexts/auth-context';
 import { canManageAssignment, canModerate, contentStatus } from '../../utils/access';
-import { assignmentDeadline, assignmentKinds, personalStatusLabels } from '../../utils/assignmentForm';
+import { assignmentDueInfo, assignmentKinds, personalStatusLabels, todayInZone } from '../../utils/assignmentForm';
 import { assignmentsChanged } from '../../state/assignments';
 import AssignmentEditor from './AssignmentEditor';
 import styles from './AssignmentsPage.module.css';
@@ -132,81 +132,158 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
     } else fetchAssignments();
   };
 
+  const taskRows = rows(pageData);
+  const total = pageData && !Array.isArray(pageData) ? pageData.count : taskRows.length;
+  const hasFilters = Boolean((!fixedGroup && groupFilter) || subjectFilter || kindFilter || (publication === 'published' ? personalFilter : publication !== 'pending'));
+  const noGroups = !groupsLoading && !groupsError && !groups.length;
+  const showPageSize = Boolean(pageData) && !Array.isArray(pageData) && total > 20;
+  const clearFilters = () => changeFilters({ group: '', subject: '', kind: '', status: '', publication_status: publication === 'published' ? 'published' : 'pending' });
+
   return <section className={styles.container} dir="rtl" aria-labelledby="assignments-heading">
-    <div className={styles.header}>
-      <h2 id="assignments-heading">کارهای کلاس</h2>
-      <Button size="sm" fullWidth={false} disabled={busy || groupsLoading || Boolean(groupsError) || !groups.length} onClick={() => { setNotice(''); setEditor({ task: null }); }}>کار جدید</Button>
-    </div>
-    <p className={styles.hint}>کارها به ترتیب نزدیک‌ترین موعد نمایش داده می‌شوند؛ کارهای بدون موعد در انتها هستند.</p>
-    <fieldset className={styles.controls} disabled={busy}>
-      <legend className={styles.srOnly}>فیلتر کارهای کلاس</legend>
+    <h2 id="assignments-heading" className={styles.srOnly}>کارهای کلاس</h2>
+    <div className={styles.viewBar}>
       <div className={styles.tabs} aria-label="نمای کارها">
         <button type="button" className={`${styles.tab} ${publication === 'published' ? styles.activeTab : ''}`} aria-pressed={publication === 'published'} onClick={() => changeFilters({ publication_status: 'published' })}>کارهای منتشرشده</button>
         <button type="button" className={`${styles.tab} ${publication !== 'published' ? styles.activeTab : ''}`} aria-pressed={publication !== 'published'} onClick={() => changeFilters({ publication_status: 'pending' })}>پیشنهادها</button>
       </div>
-      <div className={styles.filters}>
-        {!fixedGroup && <label>کلاس<select value={groupFilter} disabled={groupsLoading || Boolean(groupsError)} onChange={(event) => changeFilters({ group: event.target.value })}>
+      <div className={styles.viewMeta}>
+        {!loading && !error && total > 0 && <p className={styles.count} aria-live="polite">{total.toLocaleString('fa-IR')} کار</p>}
+        <Button size="sm" fullWidth={false} className={styles.newButton} disabled={busy || groupsLoading || Boolean(groupsError) || !groups.length} onClick={() => { setNotice(''); setEditor({ task: null }); }}>
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+          کار جدید
+        </Button>
+      </div>
+    </div>
+
+    <fieldset className={styles.filters} disabled={busy}>
+      <legend className={styles.srOnly}>فیلتر کارهای کلاس</legend>
+      <div className={styles.filterGrid}>
+        {!fixedGroup && <label className={styles.filter}>کلاس<select value={groupFilter} disabled={groupsLoading || Boolean(groupsError)} onChange={(event) => changeFilters({ group: event.target.value })}>
           <option value="">همهٔ کلاس‌ها</option>
           {groupFilter && !groups.some((group) => String(group.id) === groupFilter) && <option value={groupFilter}>کلاس انتخاب‌شده</option>}
           {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
         </select></label>}
-        <label>درس<select value={subjectFilter} disabled={subjectsLoading || Boolean(subjectsError)} onChange={(event) => changeFilters({ subject: event.target.value })}>
+        <label className={styles.filter}>درس<select value={subjectFilter} disabled={subjectsLoading || Boolean(subjectsError)} onChange={(event) => changeFilters({ subject: event.target.value })}>
           <option value="">همهٔ درس‌ها</option>
           {subjectFilter && !subjects?.some((subject) => String(subject.id) === subjectFilter) && <option value={subjectFilter}>درس انتخاب‌شده</option>}
           {(subjects || []).map((subject) => <option key={subject.id} value={subject.id}>{subject.name}{!groupFilter ? ` — ${groups.find((group) => group.id === subject.group)?.name || 'کلاس'}` : ''}{subject.is_archived ? ' (بایگانی)' : ''}</option>)}
         </select></label>
-        <label>نوع کار<select value={kindFilter} onChange={(event) => changeFilters({ kind: event.target.value })}><option value="">همهٔ انواع</option>{Object.entries(assignmentKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {publication === 'published' ? <label>وضعیت من<select value={personalFilter} onChange={(event) => changeFilters({ status: event.target.value })}><option value="">همهٔ وضعیت‌ها</option>{Object.entries(personalStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label> : <label>وضعیت انتشار<select value={publication} onChange={(event) => changeFilters({ publication_status: event.target.value })}>{['draft', 'pending', 'rejected'].map((value) => <option key={value} value={value}>{publicationLabel(value)}</option>)}</select></label>}
-        <label>تعداد در صفحه<select value={size} onChange={(event) => changeFilters({ page_size: event.target.value })}>{[...new Set([20, 50, 100, size])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value.toLocaleString('fa-IR')}</option>)}</select></label>
+        <label className={styles.filter}>نوع کار<select value={kindFilter} onChange={(event) => changeFilters({ kind: event.target.value })}><option value="">همهٔ انواع</option>{Object.entries(assignmentKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {publication === 'published' ? <label className={styles.filter}>وضعیت من<select value={personalFilter} onChange={(event) => changeFilters({ status: event.target.value })}><option value="">همهٔ وضعیت‌ها</option>{Object.entries(personalStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label> : <label className={styles.filter}>وضعیت انتشار<select value={publication} onChange={(event) => changeFilters({ publication_status: event.target.value })}>{['draft', 'pending', 'rejected'].map((value) => <option key={value} value={value}>{publicationLabel(value)}</option>)}</select></label>}
+      </div>
+      <div className={styles.filterFoot}>
+        {publication === 'published' && <p className={styles.filterNote}>وضعیت انجام فقط برای شماست؛ «انجام‌نشده» کارهای عقب‌افتاده را هم شامل می‌شود.</p>}
+        {hasFilters && <button type="button" className={styles.clearFilters} onClick={clearFilters}>پاک کردن فیلترها</button>}
       </div>
     </fieldset>
-    {publication === 'published' && <p className={styles.hint}>وضعیت انجام فقط برای خود شماست. «انجام‌نشده» کارهای عقب‌افتاده را هم شامل می‌شود.</p>}
-    {(groupsLoading || subjectsLoading) && <p role="status" className={styles.hint}>در حال دریافت گزینه‌های فیلتر…</p>}
+
+    {(groupsLoading || subjectsLoading) && <p role="status" className={styles.hint}>در حال آماده‌سازی فیلترها…</p>}
     {(groupsError || subjectsError) && <div role="alert" className={styles.errorBox}>{errorMessage(groupsError || subjectsError)}<Button size="sm" fullWidth={false} disabled={busy} onClick={() => { retryGroups(); retrySubjects(); }}>دریافت دوبارهٔ فیلترها</Button></div>}
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     {actionError && <p role="alert" className={styles.errorBox}>{errorMessage(actionError.failure)} وضعیت قبلی حفظ شده است؛ می‌توانید دوباره تلاش کنید.</p>}
-    {loading ? <Loader /> : error ? <div role="alert" className={styles.errorBox}>
+
+    {loading ? <AssignmentListSkeleton /> : error ? <div role="alert" className={styles.errorBox}>
       {errorMessage(error)}
       <Button fullWidth={false} disabled={busy} onClick={fetchAssignments}>تلاش دوباره</Button>
       {page > 1 && <Button fullWidth={false} variant="outline" disabled={busy} onClick={() => changeFilters({})}>رفتن به صفحهٔ اول</Button>}
     </div> : <>
-      {!rows(pageData).length ? <div className={styles.empty}>
-        <p>{publication === 'published' ? 'کاری با این فیلترها پیدا نشد.' : `پیشنهاد ${publicationLabel(publication)} با این فیلترها وجود ندارد.`}</p>
-        {!groupsLoading && !groupsError && !groups.length && <p>برای ساخت و دریافت کارها ابتدا عضو یک کلاس شوید.</p>}
-      </div> : <div className={styles.list}>
-        {rows(pageData).map((task) => {
+      {!taskRows.length ? <EmptyAssignments publication={publication} hasFilters={hasFilters} noGroups={noGroups} fixedGroup={fixedGroup} /> : <div className={styles.list}>
+        {taskRows.map((task) => {
           const group = groups.find((item) => String(item.id) === String(task.group));
           const subject = subjects?.find((item) => item.id === task.subject);
           const published = contentStatus(task) === 'published';
           const manageable = group?.is_member && user && (canModerate(task, group) || canManageAssignment(task, user, group));
-          return <article key={task.id} className={styles.card} aria-labelledby={`assignment-${task.id}-title`}>
-            <div className={styles.cardHeader}><h3 id={`assignment-${task.id}-title`}>{task.title}</h3><span className={styles.kind}>{assignmentKinds[task.kind] || 'تکلیف'}</span></div>
-            {task.description && <p className={styles.description}>{task.description}</p>}
-            <div className={styles.meta}>
-              {group && <span>کلاس: {group.name}</span>}{subject && <span>درس: {subject.name}</span>}
-              <span>موعد: {task.ends_at && !task.due_date && !group ? 'برای نمایش موعد، اطلاعات کلاس را دریافت کنید.' : assignmentDeadline(task, group?.timezone)}</span>
-              {published && personalStatusLabels[task.personal_status] && <strong className={task.personal_status === 'overdue' ? styles.overdue : styles.personalStatus}>وضعیت من: {personalStatusLabels[task.personal_status]}</strong>}
+          const timezone = group?.timezone || 'Asia/Tehran';
+          const due = task.due_date || group || !task.ends_at ? assignmentDueInfo(task, timezone) : null;
+          const dueUnknown = Boolean(task.ends_at && !task.due_date && !group);
+          const isToday = Boolean(due?.dateKey && due.dateKey === todayInZone(timezone));
+          const personal = personalStatusLabels[task.personal_status];
+          const showPublication = !published || task.approved_at || task.last_edited_by || task.rejection_reason;
+          return <article key={task.id} className={styles.item} data-status={task.personal_status || undefined} aria-labelledby={`assignment-${task.id}-title`}>
+            <div className={styles.due} data-overdue={published && task.personal_status === 'overdue'} data-today={isToday} aria-hidden="true">
+              {due ? <>
+                <span className={styles.dueWeekday}>{isToday ? 'امروز' : due.weekday}</span>
+                <span className={styles.dueDay}>{due.day}</span>
+                <span className={styles.dueMonth}>{due.month}</span>
+                {due.time && <span className={styles.dueTime}>{due.time}</span>}
+              </> : <span className={styles.dueNone}>{dueUnknown ? 'نامشخص' : 'بدون موعد'}</span>}
             </div>
-            <fieldset className={styles.cardControls} disabled={busy}>
+            <div className={styles.body}>
+              <div className={styles.titleRow}>
+                <h3 id={`assignment-${task.id}-title`}>{task.title}</h3>
+                {published && personal && ['overdue', 'done'].includes(task.personal_status) && <span className={styles.status} data-status={task.personal_status}>
+                  <span aria-hidden="true">{task.personal_status === 'done' ? '✓' : '!'}</span>
+                  <span className={styles.srOnly}>وضعیت من: </span>{personal}
+                </span>}
+                <span className={styles.kind}>{assignmentKinds[task.kind] || 'تکلیف'}</span>
+              </div>
+              {due ? <time className={styles.srOnly} dateTime={due.dateKey}>{isToday ? 'امروز، ' : ''}موعد: {due.label}</time> : <span className={styles.srOnly}>{dueUnknown ? 'موعد نامشخص است؛ اطلاعات کلاس دریافت نشد.' : 'بدون موعد'}</span>}
+              {published && personal && !['overdue', 'done'].includes(task.personal_status) && <span className={styles.srOnly}>وضعیت من: {personal}</span>}
+              {(group || subject) && <div className={styles.context}>
+                {group && <span>{group.name}</span>}
+                {subject && <span>درس {subject.name}</span>}
+              </div>}
+              {task.description && <p className={styles.description}>{task.description}</p>}
+            </div>
+            <fieldset className={styles.itemActions} disabled={busy}>
               <legend className={styles.srOnly}>عملیات {task.title}</legend>
-              {published && group?.is_member && personalStatusLabels[task.personal_status] && <Button size="sm" fullWidth={false} variant={task.personal_status === 'done' ? 'outline' : 'primary'}
+              {published && group?.is_member && personal && <Button size="sm" fullWidth={false} variant={task.personal_status === 'done' ? 'outline' : 'primary'}
                 aria-label={`${task.personal_status === 'done' ? 'بازگرداندن به انجام‌نشده' : 'علامت‌گذاری انجام‌شده'}: ${task.title}`}
                 loading={actionLoading?.id === task.id && actionLoading.action === 'progress'} onClick={() => perform(task, 'progress')}>
-                {task.personal_status === 'done' ? 'بازگرداندن به انجام‌نشده' : 'انجام دادم'}
+                <span className={styles.buttonLabel}>
+                  {task.personal_status === 'done'
+                    ? <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7v6h6" /><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" /></svg>
+                    : <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>}
+                  {task.personal_status === 'done' ? 'برگرداندن' : 'انجام دادم'}
+                </span>
               </Button>}
-              <PublicationActions content={task} resource="assignments" group={group} onChange={fetchAssignments}
-                onBusyChange={(value) => { actionLock.current = value; setActionLoading(value ? { id: task.id, action: 'publication' } : null); }} onAccessLost={handleAccessLost} />
-              {manageable && <div className={styles.actions}>
+              {manageable && <>
                 <Button size="sm" fullWidth={false} variant="outline" onClick={() => setEditor({ task })}>ویرایش</Button>
-                <Button size="sm" fullWidth={false} variant="danger" loading={actionLoading?.id === task.id && actionLoading.action === 'delete'} onClick={() => perform(task, 'delete')}>حذف</Button>
-              </div>}
+                <Button size="sm" fullWidth={false} variant="outline" className={styles.deleteButton} loading={actionLoading?.id === task.id && actionLoading.action === 'delete'} onClick={() => perform(task, 'delete')}>حذف</Button>
+              </>}
             </fieldset>
+            {showPublication && <div className={styles.publicationSlot}>
+              <PublicationActions content={task} resource="assignments" group={group} disabled={busy} onChange={fetchAssignments}
+                onBusyChange={(value) => { actionLock.current = value; setActionLoading(value ? { id: task.id, action: 'publication' } : null); }} onAccessLost={handleAccessLost} />
+            </div>}
           </article>;
         })}
       </div>}
-      <Pagination data={pageData} page={page} disabled={busy} onChange={(value) => { const next = new URLSearchParams(params); next.set('page', String(value)); setParams(next); }} />
+      {(taskRows.length > 0 || showPageSize) && <footer className={styles.listFooter}>
+        {showPageSize && <label className={styles.pageSize}>تعداد در صفحه<select value={size} disabled={busy} onChange={(event) => changeFilters({ page_size: event.target.value })}>{[...new Set([20, 50, 100, size])].sort((a, b) => a - b).map((value) => <option key={value} value={value}>{value.toLocaleString('fa-IR')}</option>)}</select></label>}
+        <Pagination data={pageData} page={page} disabled={busy} onChange={(value) => { const next = new URLSearchParams(params); next.set('page', String(value)); setParams(next); }} />
+      </footer>}
     </>}
     {editor && <AssignmentEditor task={editor.task} groups={groups} initialGroup={groupFilter || (groups.length === 1 ? groups[0].id : '')}
       onClose={closeEditor} onSaved={saved} onAccessLost={handleAccessLost} />}
   </section>;
+}
+
+function AssignmentListSkeleton() {
+  return <>
+    <p role="status" className={styles.srOnly}>در حال دریافت کارهای کلاس…</p>
+    <div className={styles.skeleton} aria-hidden="true">
+      {[0, 1, 2].map((row) => <div key={row} className={styles.skeletonItem}>
+        <span className={styles.skeletonDue} />
+        <div className={styles.skeletonBody}><span /><span /><span /></div>
+      </div>)}
+    </div>
+  </>;
+}
+
+function EmptyAssignments({ publication, hasFilters, noGroups, fixedGroup }) {
+  if (noGroups) return <div className={styles.empty}>
+    <strong>هنوز در کلاسی نیستی.</strong>
+    <p>با پیوستن به کلاس، کارهای معلم را همین‌جا می‌بینی.</p>
+    <ButtonLink to="/groups" variant="primary">پیوستن به کلاس</ButtonLink>
+  </div>;
+  if (hasFilters) return <div className={styles.empty}>
+    <strong>کاری با این فیلترها پیدا نشد.</strong>
+    <p>فیلترها را پاک کن یا محدودهٔ دیگری را ببین.</p>
+  </div>;
+  const proposals = publication !== 'published';
+  return <div className={styles.empty}>
+    <strong>{proposals ? `کاری با وضعیت «${publicationLabel(publication)}» نیست.` : fixedGroup ? 'برای این کلاس کاری ثبت نشده.' : 'هنوز کاری ثبت نشده.'}</strong>
+    <p>{proposals ? 'پیشنهادها و پیش‌نویس‌ها بعد از ثبت همین‌جا نمایش داده می‌شوند.' : 'کارهای تازه بعد از انتشار همین‌جا نمایش داده می‌شوند.'}</p>
+  </div>;
 }

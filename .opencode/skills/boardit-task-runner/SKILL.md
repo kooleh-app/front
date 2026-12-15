@@ -1,6 +1,6 @@
 ---
 name: Boardit Task Runner
-description: اجرای تسک‌های Boardit بورد Kool برای پروژه Kooleh؛ خواندن کارت، پیاده‌سازی، اعتبارسنجی و به‌روزرسانی بورد. Use when the user mentions boardit, Kool board, the next task/card, or asks to pick up and implement board tasks (تسک بعدی، برای انجام، بوردیت).
+description: اجرای تسک‌های Boardit بورد Kooleh برای پروژه Kooleh؛ خواندن کارت، پیاده‌سازی، اعتبارسنجی و به‌روزرسانی بورد. Use when the user mentions boardit, Kool board, the next task/card, or asks to pick up and implement board tasks (تسک بعدی، برای انجام، بوردیت).
 ---
 
 # Boardit Task Runner

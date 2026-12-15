@@ -82,12 +82,121 @@
 }
 .taskList { list-style: none; margin: 8px 0 0; padding: 0; }
 .taskList li + li { border-block-start: 1px solid var(--duo-gray); }
-.task { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 8px; color: var(--duo-text); }
+.task {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 6px;
+  border-radius: 10px;
+  color: var(--duo-text);
+}
 .task:hover { background: var(--duo-body); }
-.taskMeta { display: block; font-size: .9rem; }
-.taskStatus { display: inline-block; border-radius: 12px; margin-top: 4px; padding: 4px 8px; background: var(--duo-body); font-size: .85rem; }
-.taskStatus[data-overdue="true"] { border: 1px solid var(--duo-red); }
-.taskArrow { flex-shrink: 0; transform: scaleX(-1); }
+.taskDate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 46px;
+  padding: 5px 2px;
+  border: 1px solid var(--duo-gray);
+  border-radius: 10px;
+  background: var(--duo-body);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.taskWeekday {
+  max-width: 100%;
+  color: color-mix(in srgb, var(--duo-text) 62%, var(--duo-bg));
+  font-size: .58rem;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.taskDay { font-size: 1.14rem; font-weight: 800; line-height: 1.2; }
+.taskMonth {
+  color: color-mix(in srgb, var(--duo-text) 62%, var(--duo-bg));
+  font-size: .62rem;
+  line-height: 1.6;
+}
+.taskTime {
+  width: 100%;
+  margin-top: 2px;
+  padding-top: 2px;
+  border-block-start: 1px solid var(--duo-gray);
+  color: color-mix(in srgb, var(--duo-text) 62%, var(--duo-bg));
+  font-size: .58rem;
+  line-height: 1.6;
+}
+.taskNoDate {
+  padding-block: 6px;
+  color: color-mix(in srgb, var(--duo-text) 52%, var(--duo-bg));
+  font-size: .6rem;
+  line-height: 1.6;
+}
+.taskDate[data-today="true"] {
+  border-color: var(--duo-green);
+  background: color-mix(in srgb, var(--duo-green) 9%, var(--duo-bg));
+}
+.taskDate[data-today="true"] .taskWeekday { color: var(--duo-green); font-weight: 700; }
+.taskDate[data-overdue="true"] {
+  border-color: var(--duo-red);
+  background: color-mix(in srgb, var(--duo-red) 8%, var(--duo-bg));
+}
+.taskDate[data-overdue="true"] :is(.taskWeekday, .taskDay, .taskMonth, .taskTime) { color: var(--duo-red); }
+.taskBody { display: grid; align-content: start; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.taskTitle { font-size: .93rem; line-height: 1.75; overflow-wrap: anywhere; }
+.task[data-status="done"] .taskTitle { opacity: .72; }
+.taskMeta {
+  color: color-mix(in srgb, var(--duo-text) 62%, var(--duo-bg));
+  font-size: .76rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.taskStatus {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--duo-gray);
+  border-radius: 7px;
+  background: var(--duo-body);
+  font-size: .7rem;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.taskStatus[data-status="done"] {
+  border-color: color-mix(in srgb, var(--duo-green) 45%, var(--duo-gray));
+  background: color-mix(in srgb, var(--duo-green) 10%, var(--duo-bg));
+  color: color-mix(in srgb, var(--duo-green) 78%, var(--duo-text));
+}
+.taskStatus[data-status="overdue"] {
+  border-color: color-mix(in srgb, var(--duo-red) 45%, var(--duo-gray));
+  background: color-mix(in srgb, var(--duo-red) 10%, var(--duo-bg));
+  color: var(--duo-red);
+}
+.taskChevron {
+  flex-shrink: 0;
+  align-self: center;
+  color: color-mix(in srgb, var(--duo-text) 38%, var(--duo-bg));
+}
+.allTasks {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  margin-top: 6px;
+  padding: 6px 6px 0;
+  border-block-start: 1px solid var(--duo-gray);
+  color: var(--duo-green);
+  font-size: .82rem;
+  font-weight: 600;
+}
+.allTasks:focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 3px; }
+.tasksEmpty { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
+.tasksEmpty p { margin: 0; }
 .container :is(a, button, select):focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 3px; }
 .container :is(a, button, select) { min-height: 44px; }
 
@@ -117,7 +226,12 @@
 }
 
 @media (max-width: 899px) {
-  .container { --create-fab-bottom: 96px; }
+  .container {
+    --create-fab-bottom: 96px;
+    /* Layout پایین محتوا ۸۰px فاصله می‌دهد؛ این padding همان فاصله را تا بالای FAB
+       (۹۶px + ۵۶px) کامل می‌کند تا آخرین ردیف «کارهای پیش‌رو» زیر دکمه نماند. */
+    padding-bottom: calc(var(--create-fab-bottom) + var(--create-fab-size) + 16px - 80px);
+  }
 }
 
 .dashboardGrid {
