@@ -60,11 +60,11 @@ export const localDeadline = (value) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 
-export function assignmentForm(task = null, group = '', timezone = 'Asia/Tehran') {
+export function assignmentForm(task = null, group = '', timezone = 'Asia/Tehran', subject = '') {
   const legacy = task?.ends_at && !task.due_date ? legacyDeadlineParts(task.ends_at, timezone) : null;
   return {
     group: task?.group ?? group, title: task?.title || '', description: task?.description || '',
-    kind: task?.kind || 'homework', subject: task?.subject ?? '',
+    kind: task?.kind || 'homework', subject: task?.subject ?? subject ?? '',
     due_date: toPersianInput(task?.due_date || legacy?.date || ''), due_time: task?.due_time || legacy?.time || '',
   };
 }

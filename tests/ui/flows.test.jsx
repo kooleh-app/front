@@ -26,7 +26,7 @@ import { ToastProvider } from '../../src/contexts/ToastContext';
 
 vi.mock('../../src/services/backendApi', () => ({ backendApi: {
   auth: { register: vi.fn(), verifyEmail: vi.fn(), resendEmail: vi.fn(), token: vi.fn(), google: vi.fn() },
-  profile: { me: vi.fn() }, home: vi.fn(),
+  profile: { me: vi.fn() }, home: vi.fn(), assignments: { progress: vi.fn() },
   inviteLinks: { preview: vi.fn(), accept: vi.fn() },
   groups: { list: vi.fn(), retrieve: vi.fn(), create: vi.fn(), day: vi.fn(), inviteLinks: vi.fn(), createInviteLink: vi.fn(), revokeInviteLink: vi.fn() },
   invitations: { list: vi.fn(), accept: vi.fn(), revoke: vi.fn() },
@@ -226,19 +226,57 @@ describe('dashboard acceptance', () => {
     await within(dialog).findByText('علوم');
     expect(backendApi.groups.day).toHaveBeenCalledWith(2);
   });
-  it('lists the three closest assignments and uses only server status', async () => {
+  it('lists only open tasks, counts them all and groups undated ones separately', async () => {
     backendApi.home.mockResolvedValue({ ...home, assignments: [
-      { id: 4, group: 1, title: 'موعد چهارم', due_date: '2026-11-29' },
-      { id: 3, group: 1, title: 'بدون وضعیت', due_date: '2026-11-27' },
+      { id: 6, group: 1, title: 'بدون تاریخ', due_date: null },
+      { id: 5, group: 1, title: 'موعد چهارم', due_date: '2026-11-29' },
+      { id: 4, group: 1, title: 'موعد سوم', due_date: '2026-11-28' },
+      { id: 3, group: 1, title: 'موعد دوم', due_date: '2026-11-27' },
+      { id: 2, group: 1, title: 'انجام‌شده', due_date: '2026-11-25', personal_status: 'done' },
       { id: 1, group: 1, title: 'موعد اول', due_date: '2026-11-26', personal_status: 'overdue' },
-      { id: 2, group: 1, title: 'موعد دوم', due_date: '2026-11-26', personal_status: 'done' },
     ] });
     openDashboard();
     const tasks = await screen.findByRole('region', { name: /کارهای پیش رو/ });
+    expect(within(tasks).getByRole('heading', { level: 2 }).textContent).toContain('(۵)');
+    expect(within(tasks).getByRole('link', { name: 'مشاهدهٔ همه' }).getAttribute('href')).toBe('/assignments');
     expect(within(tasks).getByText('عقب‌افتاده').closest('a').getAttribute('href')).toBe('/assignments?group=1');
-    expect(within(tasks).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(tasks).getByRole('heading', { name: 'بدون موعد' })).toBeTruthy();
+    expect(within(tasks).getByText('بدون تاریخ')).toBeTruthy();
+    expect(within(tasks).queryByText('انجام‌شده')).toBeNull();
     expect(within(tasks).queryByText('موعد چهارم')).toBeNull();
     expect(within(tasks).queryByText('انجام‌نشده')).toBeNull();
+    expect(within(tasks).getAllByRole('listitem')).toHaveLength(4);
+  });
+  it('keeps the all-tasks link in the panel header when there are no open tasks', async () => {
+    backendApi.home.mockResolvedValue({ ...home, assignments: [
+      { id: 2, group: 1, title: 'کار تمام‌شده', due_date: '2026-11-25', personal_status: 'done' },
+    ] });
+    openDashboard();
+    const tasks = await screen.findByRole('region', { name: /کارهای پیش رو/ });
+    expect(within(tasks).getByRole('heading', { level: 2 }).textContent).toContain('(۰)');
+    expect(within(tasks).getByRole('link', { name: 'مشاهدهٔ همه' }).getAttribute('href')).toBe('/assignments');
+    expect(within(tasks).getByText('کاری برای انجام نداری.')).toBeTruthy();
+    expect(within(tasks).queryAllByRole('listitem')).toHaveLength(0);
+  });
+  it('marks a dashboard task done without navigating away', async () => {
+    backendApi.home.mockResolvedValue({ ...home, assignments: [{ id: 9, group: 1, title: 'تمرین امروز', due_date: '2026-11-28' }] });
+    backendApi.assignments.progress.mockResolvedValue({ is_done: true });
+    openDashboard();
+    const tasks = await screen.findByRole('region', { name: /کارهای پیش رو/ });
+    await userEvent.click(within(tasks).getByRole('button', { name: 'انجام شد: تمرین امروز' }));
+    await waitFor(() => expect(backendApi.assignments.progress).toHaveBeenCalledWith(9, true));
+    expect(within(tasks).getByText('انجام‌شده')).toBeTruthy();
+    expect(within(tasks).getByRole('heading', { level: 2 }).textContent).toContain('(۰)');
+    expect(screen.getByTestId('location').textContent).toBe('/');
+  });
+  it('shows an error and keeps a dashboard task when marking it done fails', async () => {
+    backendApi.home.mockResolvedValue({ ...home, assignments: [{ id: 10, group: 1, title: 'تمرین علوم', due_date: '2026-11-28' }] });
+    backendApi.assignments.progress.mockRejectedValue(new Error('offline'));
+    openDashboard();
+    const tasks = await screen.findByRole('region', { name: /کارهای پیش رو/ });
+    await userEvent.click(within(tasks).getByRole('button', { name: 'انجام شد: تمرین علوم' }));
+    expect(await within(tasks).findByRole('alert')).toBeTruthy();
+    expect(within(tasks).getByText('تمرین علوم')).toBeTruthy();
   });
   it('supports menu keyboard navigation, excludes unauthorized actions and enrolls before study', async () => {
     backendApi.home.mockResolvedValue({ ...home, decks: [{ ...publishedDeck, is_studying: true }, { ...publishedDeck, code: 'NEW', title: 'دستهٔ تازه' }] });
@@ -408,8 +446,10 @@ describe('publication and lists', () => {
     mount(<DeckEdit />, { path: '/deck/ABC/edit', route: '/deck/:code/edit' });
     await screen.findByLabelText('روی کارت');
     await userEvent.click(screen.getByRole('button', { name: '+ افزودن کارت دیگر' }));
-    await userEvent.type(screen.getAllByLabelText('روی کارت')[0], 'پرسش');
-    await userEvent.type(screen.getAllByLabelText('پشت کارت')[0], 'پاسخ');
+    // The new row receives focus asynchronously; fill it so the focus change cannot split typing.
+    await waitFor(() => expect(screen.getAllByLabelText('روی کارت')).toHaveLength(2));
+    await userEvent.type(screen.getAllByLabelText('روی کارت')[1], 'پرسش');
+    await userEvent.type(screen.getAllByLabelText('پشت کارت')[1], 'پاسخ');
     await userEvent.click(screen.getByRole('button', { name: 'ثبت ۲ کارت' }));
     await waitFor(() => expect(backendApi.flashcards.create).toHaveBeenCalledWith({ deck: 'ABC', front: 'پرسش', back: 'پاسخ' }));
     expect(screen.queryByRole('alert')).toBe(null);

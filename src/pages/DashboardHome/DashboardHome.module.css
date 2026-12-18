@@ -19,6 +19,8 @@
 .deckHeader, .inlineActions, .offline { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .deckHeader { justify-content: space-between; margin-bottom: 12px; }
 .panelHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.panelTools { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.taskCount { color: color-mix(in srgb, var(--duo-text) 60%, var(--duo-bg)); font-size: .85rem; font-weight: 600; }
 .panelHeader button { margin-bottom: 0; flex-shrink: 0; }
 .panelHeader button svg { flex-shrink: 0; }
 .scheduleWrap { position: relative; display: inline-flex; }
@@ -81,7 +83,9 @@
   white-space: nowrap;
 }
 .taskList { list-style: none; margin: 8px 0 0; padding: 0; }
+.taskList li { display: flex; align-items: center; gap: 6px; transition: opacity .25s ease, background-color .25s ease; }
 .taskList li + li { border-block-start: 1px solid var(--duo-gray); }
+.taskCompleted { opacity: .55; }
 .task {
   display: flex;
   align-items: flex-start;
@@ -89,7 +93,12 @@
   padding: 12px 6px;
   border-radius: 10px;
   color: var(--duo-text);
+  flex: 1 1 auto;
+  min-width: 0;
 }
+.markDone { flex: 0 0 44px; width: 44px; height: 44px; padding: 0; margin: 0; border-radius: 12px; color: var(--duo-green); }
+.markDone:focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 2px; }
+.actionError { margin: 8px 0; color: var(--duo-red); font-size: .85rem; }
 .task:hover { background: var(--duo-body); }
 .taskDate {
   display: flex;
@@ -183,18 +192,21 @@
   align-self: center;
   color: color-mix(in srgb, var(--duo-text) 38%, var(--duo-bg));
 }
-.allTasks {
+.allTasksLink {
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  margin-top: 6px;
-  padding: 6px 6px 0;
-  border-block-start: 1px solid var(--duo-gray);
+  min-height: 44px;
+  padding: 4px 8px;
+  border-radius: 10px;
   color: var(--duo-green);
   font-size: .82rem;
   font-weight: 600;
+  white-space: nowrap;
 }
-.allTasks:focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 3px; }
+.allTasksLink:hover { background: var(--duo-body); }
+.allTasksLink:focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 3px; }
+.undatedGroup { margin-top: 10px; padding-top: 8px; border-block-start: 1px solid var(--duo-gray); }
+.groupTitle { margin: 0; font-size: .82rem; font-weight: 600; color: color-mix(in srgb, var(--duo-text) 68%, var(--duo-bg)); }
 .tasksEmpty { display: grid; justify-items: start; gap: 10px; margin-top: 10px; }
 .tasksEmpty p { margin: 0; }
 .container :is(a, button, select):focus-visible { outline: 3px solid var(--duo-blue); outline-offset: 3px; }

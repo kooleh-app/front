@@ -6,6 +6,7 @@ import { allPages, pageNumber, pageSize, rows } from '../../utils/pagination';
 import { errorMessage, publicationLabel } from '../../utils/errors';
 import { backendApi } from '../../services/backendApi';
 import { useRemote } from '../../hooks/useRemote';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import Button from '../../components/Button/Button';
 import ButtonLink from '../../components/Button/ButtonLink';
 import { AuthContext } from '../../contexts/auth-context';
@@ -18,13 +19,17 @@ import styles from './AssignmentsPage.module.css';
 export default function AssignmentsPage({ fixedGroup, onAccessLost }) {
   const [params] = useSearchParams();
   const { user } = useContext(AuthContext);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [persistentNotice, setPersistentNotice] = useState('');
   // Query/account changes dispose pending UI work and any open editor.
   return <AssignmentsWorkspace key={`${user?.username || ''}:${fixedGroup?.id || ''}:${params.toString()}`}
-    fixedGroup={fixedGroup} user={user} onAccessLost={onAccessLost} />;
+    fixedGroup={fixedGroup} user={user} onAccessLost={onAccessLost} filtersOpen={filtersOpen} onFiltersOpenChange={setFiltersOpen}
+    notice={persistentNotice} setNotice={setPersistentNotice} />;
 }
 
-function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
+function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onFiltersOpenChange, notice, setNotice }) {
   const [params, setParams] = useSearchParams();
+  const isMobile = useMediaQuery('(max-width: 600px)');
   const groupFilter = fixedGroup ? String(fixedGroup.id) : params.get('group') || '';
   const subjectFilter = params.get('subject') || '';
   const kindFilter = Object.hasOwn(assignmentKinds, params.get('kind')) ? params.get('kind') : '';
@@ -37,7 +42,6 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [notice, setNotice] = useState('');
   const [editor, setEditor] = useState(null);
   const actionLock = useRef(false);
   const requestVersion = useRef(0);
@@ -125,7 +129,9 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
   const closeEditor = useCallback(() => setEditor(null), []);
   const saved = (task) => {
     const created = !editor?.task;
-    setEditor(null); setNotice('کار ذخیره شد.');
+    setEditor(null); setNotice(created && task?.id && contentStatus(task) === 'draft'
+      ? 'پیش‌نویس ذخیره شد؛ برای دیده‌شدن در کلاس، آن را منتشر کنید.'
+      : 'کار ذخیره شد.');
     if (created && task?.id) {
       const changed = changeFilters({ group: String(task.group), subject: '', kind: '', status: '', publication_status: contentStatus(task) });
       if (!changed) fetchAssignments();
@@ -134,17 +140,43 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
 
   const taskRows = rows(pageData);
   const total = pageData && !Array.isArray(pageData) ? pageData.count : taskRows.length;
-  const hasFilters = Boolean((!fixedGroup && groupFilter) || subjectFilter || kindFilter || (publication === 'published' ? personalFilter : publication !== 'pending'));
+  const activeFilters = [];
+  if (!fixedGroup && groupFilter) activeFilters.push({ key: 'group', label: 'کلاس', value: groups.find((group) => String(group.id) === groupFilter)?.name || 'کلاس انتخاب‌شده' });
+  if (subjectFilter) activeFilters.push({ key: 'subject', label: 'درس', value: subjects?.find((subject) => String(subject.id) === subjectFilter)?.name || 'درس انتخاب‌شده' });
+  if (kindFilter) activeFilters.push({ key: 'kind', label: 'نوع کار', value: assignmentKinds[kindFilter] });
+  if (publication === 'published') {
+    if (personalFilter) activeFilters.push({ key: 'status', label: 'وضعیت من', value: personalStatusLabels[personalFilter] });
+  } else if (publication !== 'pending') {
+    activeFilters.push({ key: 'publication_status', label: 'وضعیت انتشار', value: publicationLabel(publication) });
+  }
+  const hasFilters = activeFilters.length > 0;
+  const filtersExpanded = !isMobile || filtersOpen;
   const noGroups = !groupsLoading && !groupsError && !groups.length;
   const showPageSize = Boolean(pageData) && !Array.isArray(pageData) && total > 20;
   const clearFilters = () => changeFilters({ group: '', subject: '', kind: '', status: '', publication_status: publication === 'published' ? 'published' : 'pending' });
+  const removeFilter = (key) => changeFilters(key === 'publication_status' ? { publication_status: 'pending' } : { [key]: '' });
+  const scopeSubject = subjectFilter ? subjects?.find((subject) => String(subject.id) === subjectFilter) : null;
+  const scopeGroup = groups.find((group) => String(group.id) === (groupFilter || (scopeSubject ? String(scopeSubject.group) : '')));
+  const scopeOnly = publication === 'published' && hasFilters && activeFilters.every((filter) => ['group', 'subject'].includes(filter.key));
+  let emptyScope = null;
+  if (scopeOnly && scopeGroup?.is_member) {
+    if (subjectFilter && scopeSubject) emptyScope = { kind: 'subject', label: 'درس', name: scopeSubject.name };
+    else if (!subjectFilter && groupFilter && scopeGroup) emptyScope = { kind: 'group', label: 'کلاس', name: scopeGroup.name };
+  }
+  const createForScope = () => {
+    setNotice('');
+    setEditor({ task: null, group: scopeGroup ? String(scopeGroup.id) : '', subject: subjectFilter && scopeSubject ? String(scopeSubject.id) : '' });
+  };
+  const filterToggleLabel = activeFilters.length
+    ? `فیلترها (${activeFilters.length.toLocaleString('fa-IR')})`
+    : 'فیلترها';
 
   return <section className={styles.container} dir="rtl" aria-labelledby="assignments-heading">
     <h2 id="assignments-heading" className={styles.srOnly}>کارهای کلاس</h2>
     <div className={styles.viewBar}>
       <div className={styles.tabs} aria-label="نمای کارها">
         <button type="button" className={`${styles.tab} ${publication === 'published' ? styles.activeTab : ''}`} aria-pressed={publication === 'published'} onClick={() => changeFilters({ publication_status: 'published' })}>کارهای منتشرشده</button>
-        <button type="button" className={`${styles.tab} ${publication !== 'published' ? styles.activeTab : ''}`} aria-pressed={publication !== 'published'} onClick={() => changeFilters({ publication_status: 'pending' })}>پیشنهادها</button>
+        <button type="button" className={`${styles.tab} ${publication !== 'published' ? styles.activeTab : ''}`} aria-pressed={publication !== 'published'} onClick={() => changeFilters({ publication_status: 'pending' })}>پیش‌نویس‌ها و پیشنهادها</button>
       </div>
       <div className={styles.viewMeta}>
         {!loading && !error && total > 0 && <p className={styles.count} aria-live="polite">{total.toLocaleString('fa-IR')} کار</p>}
@@ -155,7 +187,21 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
       </div>
     </div>
 
-    <fieldset className={styles.filters} disabled={busy}>
+    {isMobile && <div className={styles.filterBar}>
+      <button type="button" className={styles.filterToggle} aria-expanded={filtersOpen} aria-controls="assignment-filters" onClick={() => onFiltersOpenChange(!filtersOpen)}>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 5h18l-7 8v6l-4 2v-8Z" /></svg>
+        <span>{filterToggleLabel}</span>
+        <svg className={styles.filterChevron} aria-hidden="true" data-open={filtersOpen} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {!filtersOpen && activeFilters.length > 0 && taskRows.length > 0 && <ul className={styles.chips} aria-label="فیلترهای فعال">
+        {activeFilters.map((filter) => <li key={filter.key} className={styles.chip}>
+          <span>{filter.label}: {filter.value}</span>
+          <button type="button" className={styles.chipRemove} aria-label={`حذف فیلتر ${filter.label}: ${filter.value}`} onClick={() => removeFilter(filter.key)}>×</button>
+        </li>)}
+      </ul>}
+    </div>}
+
+    {filtersExpanded && <fieldset id="assignment-filters" className={styles.filters} disabled={busy}>
       <legend className={styles.srOnly}>فیلتر کارهای کلاس</legend>
       <div className={styles.filterGrid}>
         {!fixedGroup && <label className={styles.filter}>کلاس<select value={groupFilter} disabled={groupsLoading || Boolean(groupsError)} onChange={(event) => changeFilters({ group: event.target.value })}>
@@ -173,11 +219,11 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
       </div>
       <div className={styles.filterFoot}>
         {publication === 'published' && <p className={styles.filterNote}>وضعیت انجام فقط برای شماست؛ «انجام‌نشده» کارهای عقب‌افتاده را هم شامل می‌شود.</p>}
-        {hasFilters && <button type="button" className={styles.clearFilters} onClick={clearFilters}>پاک کردن فیلترها</button>}
+        {hasFilters && taskRows.length > 0 && <button type="button" className={styles.clearFilters} onClick={clearFilters}>پاک کردن فیلترها</button>}
       </div>
-    </fieldset>
+    </fieldset>}
 
-    {(groupsLoading || subjectsLoading) && <p role="status" className={styles.hint}>در حال آماده‌سازی فیلترها…</p>}
+    {filtersExpanded && (groupsLoading || subjectsLoading) && <p role="status" className={styles.hint}>در حال آماده‌سازی فیلترها…</p>}
     {(groupsError || subjectsError) && <div role="alert" className={styles.errorBox}>{errorMessage(groupsError || subjectsError)}<Button size="sm" fullWidth={false} disabled={busy} onClick={() => { retryGroups(); retrySubjects(); }}>دریافت دوبارهٔ فیلترها</Button></div>}
     {notice && <p role="status" className={styles.notice}>{notice}</p>}
     {actionError && <p role="alert" className={styles.errorBox}>{errorMessage(actionError.failure)} وضعیت قبلی حفظ شده است؛ می‌توانید دوباره تلاش کنید.</p>}
@@ -187,7 +233,9 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
       <Button fullWidth={false} disabled={busy} onClick={fetchAssignments}>تلاش دوباره</Button>
       {page > 1 && <Button fullWidth={false} variant="outline" disabled={busy} onClick={() => changeFilters({})}>رفتن به صفحهٔ اول</Button>}
     </div> : <>
-      {!taskRows.length ? <EmptyAssignments publication={publication} hasFilters={hasFilters} noGroups={noGroups} fixedGroup={fixedGroup} /> : <div className={styles.list}>
+      {!taskRows.length ? <EmptyAssignments publication={publication} hasFilters={hasFilters} noGroups={noGroups} fixedGroup={fixedGroup}
+        activeFilters={activeFilters} emptyScope={emptyScope} onClearFilters={clearFilters} onRemoveFilter={removeFilter}
+        onCreate={createForScope} onCreateFixedGroup={() => { setNotice(''); setEditor({ task: null }); }} /> : <div className={styles.list}>
         {taskRows.map((task) => {
           const group = groups.find((item) => String(item.id) === String(task.group));
           const subject = subjects?.find((item) => item.id === task.subject);
@@ -223,7 +271,9 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
                 {group && <span>{group.name}</span>}
                 {subject && <span>درس {subject.name}</span>}
               </div>}
-              {task.description && <p className={styles.description}>{task.description}</p>}
+              {task.description && <details className={styles.descriptionDetails}>
+                <summary className={styles.description}>{task.description}</summary>
+              </details>}
             </div>
             <fieldset className={styles.itemActions} disabled={busy}>
               <legend className={styles.srOnly}>عملیات {task.title}</legend>
@@ -237,15 +287,19 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
                   {task.personal_status === 'done' ? 'برگرداندن' : 'انجام دادم'}
                 </span>
               </Button>}
-              {manageable && <>
-                <Button size="sm" fullWidth={false} variant="outline" onClick={() => setEditor({ task })}>ویرایش</Button>
-                <Button size="sm" fullWidth={false} variant="outline" className={styles.deleteButton} loading={actionLoading?.id === task.id && actionLoading.action === 'delete'} onClick={() => perform(task, 'delete')}>حذف</Button>
-              </>}
+              {manageable && <details className={styles.moreActions}>
+                <summary aria-label={`عملیات بیشتر برای ${task.title}`} title="عملیات بیشتر"><span aria-hidden="true">⋯</span><span className={styles.srOnly}>عملیات بیشتر</span></summary>
+                <div className={styles.moreActionsMenu}>
+                  <Button size="sm" fullWidth={false} variant="outline" onClick={() => setEditor({ task })}>ویرایش</Button>
+                  <Button size="sm" fullWidth={false} variant="outline" className={styles.deleteButton} loading={actionLoading?.id === task.id && actionLoading.action === 'delete'} onClick={() => perform(task, 'delete')}>حذف</Button>
+                </div>
+              </details>}
             </fieldset>
-            {showPublication && <div className={styles.publicationSlot}>
+            {showPublication && <details className={styles.publicationSlot}>
+              <summary>جزئیات و انتشار</summary>
               <PublicationActions content={task} resource="assignments" group={group} disabled={busy} onChange={fetchAssignments}
                 onBusyChange={(value) => { actionLock.current = value; setActionLoading(value ? { id: task.id, action: 'publication' } : null); }} onAccessLost={handleAccessLost} />
-            </div>}
+            </details>}
           </article>;
         })}
       </div>}
@@ -254,8 +308,8 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost }) {
         <Pagination data={pageData} page={page} disabled={busy} onChange={(value) => { const next = new URLSearchParams(params); next.set('page', String(value)); setParams(next); }} />
       </footer>}
     </>}
-    {editor && <AssignmentEditor task={editor.task} groups={groups} initialGroup={groupFilter || (groups.length === 1 ? groups[0].id : '')}
-      onClose={closeEditor} onSaved={saved} onAccessLost={handleAccessLost} />}
+    {editor && <AssignmentEditor task={editor.task} groups={groups} initialGroup={editor.group || groupFilter || (groups.length === 1 ? groups[0].id : '')}
+      initialSubject={editor.subject || ''} onClose={closeEditor} onSaved={saved} onAccessLost={handleAccessLost} />}
   </section>;
 }
 
@@ -271,19 +325,32 @@ function AssignmentListSkeleton() {
   </>;
 }
 
-function EmptyAssignments({ publication, hasFilters, noGroups, fixedGroup }) {
+function EmptyAssignments({ publication, hasFilters, noGroups, fixedGroup, activeFilters, emptyScope, onClearFilters, onRemoveFilter, onCreate, onCreateFixedGroup }) {
   if (noGroups) return <div className={styles.empty}>
     <strong>هنوز در کلاسی نیستی.</strong>
     <p>با پیوستن به کلاس، کارهای معلم را همین‌جا می‌بینی.</p>
     <ButtonLink to="/groups" variant="primary">پیوستن به کلاس</ButtonLink>
   </div>;
   if (hasFilters) return <div className={styles.empty}>
-    <strong>کاری با این فیلترها پیدا نشد.</strong>
-    <p>فیلترها را پاک کن یا محدودهٔ دیگری را ببین.</p>
+    <strong>{emptyScope ? `برای ${emptyScope.label} «${emptyScope.name}» کاری ثبت نشده.` : 'کاری با این فیلترها پیدا نشد.'}</strong>
+    <p>{emptyScope ? 'اولین کار را ثبت کن؛ بعد از انتشار همین‌جا نمایش داده می‌شود.' : 'فیلترها را پاک کن یا محدودهٔ دیگری را ببین.'}</p>
+    {activeFilters.length > 0 && <ul className={styles.chips} aria-label="فیلترهای فعال">
+      {activeFilters.map((filter) => <li key={filter.key} className={styles.chip}>
+        <span>{filter.label}: {filter.value}</span>
+        <button type="button" className={styles.chipRemove} aria-label={`حذف فیلتر ${filter.label}: ${filter.value}`} onClick={() => onRemoveFilter(filter.key)}>×</button>
+      </li>)}
+    </ul>}
+    <div className={styles.emptyActions}>
+      {emptyScope && <Button size="sm" fullWidth={false} onClick={onCreate}>کار جدید برای این {emptyScope.kind === 'subject' ? 'درس' : 'کلاس'}</Button>}
+      <Button size="sm" fullWidth={false} variant={emptyScope ? 'outline' : 'primary'} onClick={onClearFilters}>پاک کردن فیلترها</Button>
+    </div>
   </div>;
   const proposals = publication !== 'published';
   return <div className={styles.empty}>
     <strong>{proposals ? `کاری با وضعیت «${publicationLabel(publication)}» نیست.` : fixedGroup ? 'برای این کلاس کاری ثبت نشده.' : 'هنوز کاری ثبت نشده.'}</strong>
     <p>{proposals ? 'پیشنهادها و پیش‌نویس‌ها بعد از ثبت همین‌جا نمایش داده می‌شوند.' : 'کارهای تازه بعد از انتشار همین‌جا نمایش داده می‌شوند.'}</p>
+    {!proposals && fixedGroup && <div className={styles.emptyActions}>
+      <Button size="sm" fullWidth={false} onClick={onCreateFixedGroup}>کار جدید برای این کلاس</Button>
+    </div>}
   </div>;
 }

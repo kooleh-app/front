@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { backendApi } from '../../services/backendApi';
 import { useRemote } from '../../hooks/useRemote';
 import { rows } from '../../utils/pagination';
+import { assignmentsChanged } from '../../state/assignments';
 import { assignmentDueInfo, legacyDeadlineParts, personalStatusLabels, todayInZone } from '../../utils/assignmentForm';
 import Button from '../../components/Button/Button';
 import ButtonLink from '../../components/Button/ButtonLink';
@@ -155,58 +156,87 @@ function RequestError({ error, onRetry }) {
   </div>;
 }
 function UpcomingAssignments({ assignments, groups, remote, onOpenSchedule, showScheduleHint }) {
-  const upcoming = assignments.map((item) => {
+  const [pending, setPending] = useState(() => new Set());
+  const [completed, setCompleted] = useState(() => new Set());
+  const [actionError, setActionError] = useState('');
+  const markDone = async (event, item) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setPending((current) => new Set(current).add(item.id));
+    setActionError('');
+    try {
+      await backendApi.assignments.progress(item.id, true);
+      setCompleted((current) => new Set(current).add(item.id));
+      window.setTimeout(assignmentsChanged, 450);
+    } catch {
+      setActionError('ثبت انجام کار انجام نشد. دوباره تلاش کنید.');
+    } finally {
+      setPending((current) => { const next = new Set(current); next.delete(item.id); return next; });
+    }
+  };
+  const open = assignments.map((item) => {
     const group = groups.find((entry) => String(entry.id) === String(item.group));
     const legacy = item.ends_at && !item.due_date ? legacyDeadlineParts(item.ends_at, group?.timezone) : null;
     const date = item.due_date || legacy?.date;
-    const deadline = date ? `${date}T${item.due_time || legacy?.time || '23:59:59'}` : '\uffff';
-    return { item, group, deadline };
-  }).sort((first, second) => first.deadline.localeCompare(second.deadline)).slice(0, 3);
+    const deadline = date ? `${date}T${item.due_time || legacy?.time || '23:59:59'}` : '';
+    return { item, group, date, deadline };
+  }).filter(({ item }) => item.personal_status !== 'done');
+  const dated = open.filter(({ date }) => Boolean(date)).sort((first, second) => first.deadline.localeCompare(second.deadline)).slice(0, 3);
+  const undated = open.filter(({ date }) => !date).slice(0, 3);
+  const openCount = open.filter(({ item }) => !completed.has(item.id)).length;
+  const task = ({ item, group }) => {
+    const timezone = group?.timezone || 'Asia/Tehran';
+    const due = item.due_date || group || !item.ends_at ? assignmentDueInfo(item, timezone) : null;
+    const dueUnknown = Boolean(item.ends_at && !item.due_date && !group);
+    const isToday = Boolean(due?.dateKey && due.dateKey === todayInZone(timezone));
+    const hasStatus = Object.hasOwn(personalStatusLabels, item.personal_status);
+    const isCompleted = completed.has(item.id);
+    return <li key={item.id} className={isCompleted ? styles.taskCompleted : undefined}>
+      <Link className={styles.task} to={item.group ? `/assignments?group=${item.group}` : '/assignments'} data-status={hasStatus ? item.personal_status : undefined}>
+        <span className={styles.taskDate} data-today={isToday} data-overdue={item.personal_status === 'overdue'} aria-hidden="true">
+          {due ? <>
+            <span className={styles.taskWeekday}>{isToday ? 'امروز' : due.weekday}</span>
+            <span className={styles.taskDay}>{due.day}</span>
+            <span className={styles.taskMonth}>{due.month}</span>
+            {due.time && <span className={styles.taskTime}>{due.time}</span>}
+          </> : <span className={styles.taskNoDate}>{dueUnknown ? 'نامشخص' : 'بدون موعد'}</span>}
+        </span>
+        <span className={styles.taskBody}>
+          <strong className={styles.taskTitle}>{item.title}</strong>
+          {due ? <time className={styles.visuallyHidden} dateTime={due.dateKey}>{isToday ? 'امروز، ' : ''}موعد: {due.label}</time> : <span className={styles.visuallyHidden}>{dueUnknown ? 'موعد نامشخص است؛ اطلاعات کلاس دریافت نشد.' : 'بدون موعد'}</span>}
+          {(item.group_name || group?.name) && <span className={styles.taskMeta}>{item.group_name || group?.name}</span>}
+          {isCompleted ? <span className={styles.taskStatus} data-status="done"><span aria-hidden="true">✓</span> انجام‌شده</span> : hasStatus && <span className={styles.taskStatus} data-status={item.personal_status}><span aria-hidden="true">{item.personal_status === 'overdue' ? '!' : '○'}</span> {personalStatusLabels[item.personal_status]}</span>}
+        </span>
+        <svg className={styles.taskChevron} aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+      </Link>
+      {!isCompleted && <Button className={styles.markDone} variant="outline" size="sm" fullWidth={false} disabled={pending.has(item.id)} loading={pending.has(item.id)} loadingText="در حال ثبت…" aria-label={`انجام شد: ${item.title}`} title="انجام شد" onClick={(event) => markDone(event, item)}><span aria-hidden="true">✓</span></Button>}
+    </li>;
+  };
   return <section className={styles.panel} aria-labelledby="assignments-heading">
     <header className={styles.panelHeader}>
-      <h2 id="assignments-heading">کارهای پیش رو</h2>
-      <div className={styles.scheduleWrap}>
-        <Button variant="outline" size="sm" fullWidth={false} onClick={onOpenSchedule} className={styles.scheduleButton} aria-label="برنامهٔ امروز" title="برنامهٔ امروز">
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
-        </Button>
-        {showScheduleHint && <span className={styles.scheduleHint} role="note">برنامهٔ امروز</span>}
+      <h2 id="assignments-heading">کارهای پیش رو <span className={styles.taskCount}>({openCount.toLocaleString('fa-IR')})</span></h2>
+      <div className={styles.panelTools}>
+        <div className={styles.scheduleWrap}>
+          <Button variant="outline" size="sm" fullWidth={false} onClick={onOpenSchedule} className={styles.scheduleButton} aria-label="برنامهٔ امروز" title="برنامهٔ امروز">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>
+          </Button>
+          {showScheduleHint && <span className={styles.scheduleHint} role="note">برنامهٔ امروز</span>}
+        </div>
       </div>
     </header>
     {remote.error && <div className={styles.requestError}>
       <p role="alert">{errorCopy}</p>
       <Button size="sm" variant="outline" fullWidth={false} onClick={remote.refresh}>تلاش دوباره</Button>
     </div>}
-    {upcoming.length ? <>
-      <ul className={styles.taskList}>{upcoming.map(({ item, group }) => {
-        const timezone = group?.timezone || 'Asia/Tehran';
-        const due = item.due_date || group || !item.ends_at ? assignmentDueInfo(item, timezone) : null;
-        const dueUnknown = Boolean(item.ends_at && !item.due_date && !group);
-        const isToday = Boolean(due?.dateKey && due.dateKey === todayInZone(timezone));
-        const hasStatus = Object.hasOwn(personalStatusLabels, item.personal_status);
-        return <li key={item.id}>
-          <Link className={styles.task} to={item.group ? `/assignments?group=${item.group}` : '/assignments'} data-status={hasStatus ? item.personal_status : undefined}>
-            <span className={styles.taskDate} data-today={isToday} data-overdue={item.personal_status === 'overdue'} aria-hidden="true">
-              {due ? <>
-                <span className={styles.taskWeekday}>{isToday ? 'امروز' : due.weekday}</span>
-                <span className={styles.taskDay}>{due.day}</span>
-                <span className={styles.taskMonth}>{due.month}</span>
-                {due.time && <span className={styles.taskTime}>{due.time}</span>}
-              </> : <span className={styles.taskNoDate}>{dueUnknown ? 'نامشخص' : 'بدون موعد'}</span>}
-            </span>
-            <span className={styles.taskBody}>
-              <strong className={styles.taskTitle}>{item.title}</strong>
-              {due ? <time className={styles.visuallyHidden} dateTime={due.dateKey}>{isToday ? 'امروز، ' : ''}موعد: {due.label}</time> : <span className={styles.visuallyHidden}>{dueUnknown ? 'موعد نامشخص است؛ اطلاعات کلاس دریافت نشد.' : 'بدون موعد'}</span>}
-              {(item.group_name || group?.name) && <span className={styles.taskMeta}>{item.group_name || group?.name}</span>}
-              {hasStatus && <span className={styles.taskStatus} data-status={item.personal_status}><span aria-hidden="true">{item.personal_status === 'done' ? '✓' : item.personal_status === 'overdue' ? '!' : '○'}</span> {personalStatusLabels[item.personal_status]}</span>}
-            </span>
-            <svg className={styles.taskChevron} aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          </Link>
-        </li>;
-      })}</ul>
-      <Link className={styles.allTasks} to="/assignments">همهٔ کارها</Link>
+    {actionError && <p role="alert" className={styles.actionError}>{actionError}</p>}
+    {open.length ? <>
+      {dated.length > 0 && <ul className={styles.taskList}>{dated.map(task)}</ul>}
+      {undated.length > 0 && <div className={styles.undatedGroup}>
+        <h3 className={styles.groupTitle}>بدون موعد</h3>
+        <ul className={styles.taskList}>{undated.map(task)}</ul>
+      </div>}
     </> : <div className={styles.tasksEmpty}>
       <p>کاری برای انجام نداری.</p>
-      <ButtonLink to="/assignments">همهٔ کارها</ButtonLink>
     </div>}
   </section>;
 }

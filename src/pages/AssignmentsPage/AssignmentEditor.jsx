@@ -8,9 +8,9 @@ import { assignmentsChanged } from '../../state/assignments';
 import Button from '../../components/Button/Button';
 import styles from './AssignmentsPage.module.css';
 
-export default function AssignmentEditor({ task, groups, initialGroup, onClose, onSaved, onAccessLost }) {
+export default function AssignmentEditor({ task, groups, initialGroup, initialSubject = '', onClose, onSaved, onAccessLost }) {
   const timezone = groups.find((group) => String(group.id) === String(task?.group || initialGroup))?.timezone || 'Asia/Tehran';
-  const [form, setForm] = useState(() => assignmentForm(task, initialGroup, timezone));
+  const [form, setForm] = useState(() => assignmentForm(task, initialGroup, timezone, initialSubject));
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState(null);
   const [fields, setFields] = useState({});
