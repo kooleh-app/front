@@ -242,7 +242,6 @@ export default function EitaaCompress() {
 
       handleLog = ({ message }) => {
         if (!message) return;
-        console.warn('FFLOG', String(message));
         logs.push(String(message));
         if (logs.length > 80) logs.shift();
       };
