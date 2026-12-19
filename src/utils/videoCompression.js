@@ -3,6 +3,37 @@ export const DEFAULT_TARGET_BYTES = 19_900_000;
 export const DEFAULT_MAX_SHORT_SIDE = 1080;
 export const MAX_AUTO_ATTEMPTS = 4;
 export const MIN_VIDEO_BITRATE_KBPS = 32;
+export const PRESET_SIZE_LIMIT = 'size_limit';
+export const PRESET_MAXIMUM_QUALITY = 'maximum_quality';
+export const CODEC_OPTIONS = [{ value: 'libx265', label: 'H.265 / HEVC' }, { value: 'libx264', label: 'H.264 / AVC' }];
+export const FPS_OPTIONS = [{ value: 'source', label: 'اصلی' }, { value: 24, label: '۲۴' }, { value: 30, label: '۳۰' }, { value: 60, label: '۶۰' }];
+export const ENCODER_PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'];
+export const PIXEL_FORMATS = ['yuv420p', 'yuv420p10le'];
+export const DEFAULT_COMPRESSION_SETTINGS = Object.freeze({ preset: PRESET_SIZE_LIMIT, codec: 'libx265', resolution: 1080, preserveAspectRatio: true, fps: 'source', crf: 26, encoderPreset: 'fast', pixelFormat: 'yuv420p', faststart: true, hevcTag: true });
+export const MAXIMUM_QUALITY_SETTINGS = Object.freeze({ ...DEFAULT_COMPRESSION_SETTINGS, preset: PRESET_MAXIMUM_QUALITY, crf: 20, encoderPreset: 'medium' });
+
+export function createCompressionSettings(preset = PRESET_SIZE_LIMIT, overrides = {}) {
+  const base = preset === PRESET_MAXIMUM_QUALITY ? MAXIMUM_QUALITY_SETTINGS : DEFAULT_COMPRESSION_SETTINGS;
+  return { ...base, ...overrides, preset };
+}
+
+export function effectiveFps(probe, settings) {
+  const input = Number(probe.fps) || 30;
+  if (settings.preset === PRESET_MAXIMUM_QUALITY && settings.fps === 'source') return Math.min(input, 60);
+  return settings.fps === 'source' ? input : Number(settings.fps);
+}
+
+export function estimateOutputSize({ probe, settings }) {
+  const dimensions = computeOutputDimensions({ width: probe.displayWidth, height: probe.displayHeight, maxShortSide: settings.resolution });
+  const pixels = dimensions.width * dimensions.height;
+  const fps = effectiveFps(probe, settings);
+  const codecFactor = settings.codec === 'libx265' ? 1 : 1.7;
+  const videoKbps = settings.preset === PRESET_SIZE_LIMIT
+    ? Math.max(32, ((DEFAULT_TARGET_BYTES * 8 * 0.97) / probe.duration / 1000) - (probe.hasAudio ? 96 : 0))
+    : (pixels * fps / 1_000_000) * (2.4 * 2 ** ((26 - Number(settings.crf)) / 6)) / codecFactor;
+  const audioKbps = probe.hasAudio ? (settings.preset === PRESET_SIZE_LIMIT ? 96 : 128) : 0;
+  return Math.round((videoKbps + audioKbps) * 1000 * probe.duration / 8 * 1.03);
+}
 
 export const VIDEO_EXTENSIONS = new Set([
   'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', '3gp', '3g2', 'mpg', 'mpeg',
@@ -131,6 +162,7 @@ export function parseProbeJson(probe) {
     rotation,
     hasAudio: Boolean(audio),
     videoCodec: video.codec_name || '',
+    fps: (() => { const [n, d] = String(video.avg_frame_rate || video.r_frame_rate || '30/1').split('/').map(Number); return d ? n / d : 30; })(),
     audioCodec: audio?.codec_name || '',
     formatName: probe?.format?.format_name || '',
   };
@@ -175,10 +207,15 @@ function chooseAudioBitrate(usableKbps, hasAudio) {
 
 export function calculateEncodingPlan({
   probe,
-  duration = probe.duration,
-  targetBytes = DEFAULT_TARGET_BYTES,
-  maxShortSide = DEFAULT_MAX_SHORT_SIDE,
+  settings = DEFAULT_COMPRESSION_SETTINGS,
 }) {
+  const duration = probe.duration;
+  const maxShortSide = settings.resolution;
+  if (settings.preset === PRESET_MAXIMUM_QUALITY) {
+    const dimensions = computeOutputDimensions({ width: probe.displayWidth, height: probe.displayHeight, maxShortSide });
+    return { mode: settings.preset, duration, hasAudio: probe.hasAudio, width: dimensions.width, height: dimensions.height, fps: effectiveFps(probe, settings), crf: Number(settings.crf), encoderPreset: settings.encoderPreset };
+  }
+  const targetBytes = DEFAULT_TARGET_BYTES;
   const effectiveTarget = Math.min(
     Math.max(Number(targetBytes) || DEFAULT_TARGET_BYTES, 1_000_000),
     MAX_OUTPUT_BYTES,
@@ -203,6 +240,7 @@ export function calculateEncodingPlan({
   });
 
   return {
+    mode: settings.preset,
     targetBytes: effectiveTarget,
     duration,
     hasAudio: probe.hasAudio,
@@ -211,6 +249,9 @@ export function calculateEncodingPlan({
     width: dimensions.width,
     height: dimensions.height,
     maxShortSide,
+    fps: settings.fps === 'source' ? null : Number(settings.fps),
+    crf: null,
+    encoderPreset: settings.encoderPreset,
   };
 }
 
@@ -231,6 +272,7 @@ export function buildFfmpegArgs({
   outputName,
   plan,
   videoKbps = plan.videoKbps,
+  settings = DEFAULT_COMPRESSION_SETTINGS,
 }) {
   const args = [
     '-i', inputName,
@@ -238,20 +280,22 @@ export function buildFfmpegArgs({
   ];
   if (plan.hasAudio) args.push('-map', '0:a:0?');
   args.push(
-    '-c:v', 'libx265',
-    '-preset', 'ultrafast',
-    '-pix_fmt', 'yuv420p',
-    '-b:v', `${videoKbps}k`,
+    '-c:v', settings.codec,
+    '-preset', settings.encoderPreset,
+    '-pix_fmt', settings.pixelFormat,
+    ...(plan.mode === PRESET_MAXIMUM_QUALITY ? ['-crf', String(plan.crf)] : ['-b:v', `${videoKbps}k`]),
     '-vf', `scale=${plan.width}:${plan.height}`,
-    '-tag:v', 'hvc1',
-    '-x265-params', 'log-level=error',
+    ...(settings.codec === 'libx265' && settings.hevcTag ? ['-tag:v', 'hvc1'] : []),
   );
+  if (settings.codec === 'libx265') args.push('-x265-params', 'log-level=error');
+  if (plan.fps) args.push('-r', String(plan.fps));
   if (plan.hasAudio) {
     args.push('-c:a', 'aac', '-b:a', `${plan.audioKbps}k`);
   } else {
     args.push('-an');
   }
-  args.push('-movflags', '+faststart', '-f', 'mp4', outputName);
+  if (settings.faststart) args.push('-movflags', '+faststart');
+  args.push('-f', 'mp4', outputName);
   return args;
 }
 

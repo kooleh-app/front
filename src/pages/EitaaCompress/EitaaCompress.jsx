@@ -2,12 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FFmpeg } from '@project516/ffmpeg-wasm';
 import {
   CompressionError,
-  DEFAULT_MAX_SHORT_SIDE,
-  DEFAULT_TARGET_BYTES,
+  CODEC_OPTIONS,
+  DEFAULT_COMPRESSION_SETTINGS,
+  ENCODER_PRESETS,
+  FPS_OPTIONS,
+  MAXIMUM_QUALITY_SETTINGS,
+  PIXEL_FORMATS,
+  PRESET_MAXIMUM_QUALITY,
+  PRESET_SIZE_LIMIT,
+  RESOLUTION_OPTIONS,
+  createCompressionSettings,
+  estimateOutputSize,
   MAX_AUTO_ATTEMPTS,
   MAX_OUTPUT_BYTES,
-  QUALITY_OPTIONS,
-  RESOLUTION_OPTIONS,
   buildFfmpegArgs,
   calculateEncodingPlan,
   computeNextVideoKbps,
@@ -54,11 +61,10 @@ export default function EitaaCompress() {
   const [statusText, setStatusText] = useState('');
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
-  const [retryOptions, setRetryOptions] = useState({
-    maxShortSide: DEFAULT_MAX_SHORT_SIDE,
-    targetBytes: DEFAULT_TARGET_BYTES,
-  });
   const [isDragging, setIsDragging] = useState(false);
+  const [settings, setSettings] = useState(DEFAULT_COMPRESSION_SETTINGS);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [estimatedSize, setEstimatedSize] = useState(null);
 
   const ffmpegRef = useRef(null);
   const activeJobRef = useRef(null);
@@ -105,6 +111,21 @@ export default function EitaaCompress() {
       }
     };
   }, [revokeResultUrl]);
+
+  useEffect(() => {
+    if (!sourceFile || !fileInfo) return undefined;
+    const url = URL.createObjectURL(sourceFile);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => {
+      const probe = { duration: video.duration, displayWidth: video.videoWidth, displayHeight: video.videoHeight, hasAudio: true, fps: 30 };
+      setEstimatedSize(estimateOutputSize({ probe, settings }));
+      URL.revokeObjectURL(url);
+    };
+    video.onerror = () => URL.revokeObjectURL(url);
+    video.src = url;
+    return () => { video.src = ''; URL.revokeObjectURL(url); };
+  }, [sourceFile, fileInfo, settings]);
 
   const cancelActiveJob = useCallback(() => {
     const job = activeJobRef.current;
@@ -277,23 +298,20 @@ export default function EitaaCompress() {
       }
 
       if (!isCurrent()) return;
-      const plan = calculateEncodingPlan({
-        probe,
-        duration: probe.duration,
-        targetBytes: options.targetBytes,
-        maxShortSide: options.maxShortSide,
-      });
+      const plan = calculateEncodingPlan({ probe, settings: options });
+      setEstimatedSize(estimateOutputSize({ probe, settings: options }));
 
       let videoKbps = plan.videoKbps;
       let successData = null;
 
-      for (let attemptNumber = 1; attemptNumber <= MAX_AUTO_ATTEMPTS; attemptNumber += 1) {
+      const attemptLimit = options.preset === PRESET_SIZE_LIMIT ? MAX_AUTO_ATTEMPTS : 1;
+      for (let attemptNumber = 1; attemptNumber <= attemptLimit; attemptNumber += 1) {
         if (!isCurrent()) return;
         setPhase('compressing');
         setProgress(0);
         setCurrentAttempt({
           number: attemptNumber,
-          total: MAX_AUTO_ATTEMPTS,
+          total: attemptLimit,
           videoKbps,
           audioKbps: plan.audioKbps,
           width: plan.width,
@@ -306,7 +324,7 @@ export default function EitaaCompress() {
         );
 
         const outputName = `output_${attemptNumber}.mp4`;
-        const args = buildFfmpegArgs({ inputName, outputName, plan, videoKbps });
+        const args = buildFfmpegArgs({ inputName, outputName, plan, videoKbps, settings: options });
         logs.length = 0;
 
         const exitCode = await ffmpeg.exec(args);
@@ -324,7 +342,7 @@ export default function EitaaCompress() {
         await cleanupFiles(ffmpeg, [outputName]);
         if (!isCurrent()) return;
 
-        const withinLimit = outputBytes <= MAX_OUTPUT_BYTES;
+        const withinLimit = options.preset !== PRESET_SIZE_LIMIT || outputBytes <= MAX_OUTPUT_BYTES;
         const attemptRecord = {
           number: attemptNumber,
           size: outputBytes,
@@ -341,6 +359,10 @@ export default function EitaaCompress() {
           break;
         }
 
+        if (options.preset === PRESET_MAXIMUM_QUALITY) {
+          successData = { data: outputData, size: outputBytes, attempt: attemptRecord };
+          break;
+        }
         if (attemptNumber >= MAX_AUTO_ATTEMPTS) {
           throw new CompressionError(
             'IMPOSSIBLE_SIZE',
@@ -427,10 +449,15 @@ export default function EitaaCompress() {
 
   const handleFile = useCallback((file) => {
     if (!file) return;
-    const defaults = { maxShortSide: DEFAULT_MAX_SHORT_SIDE, targetBytes: DEFAULT_TARGET_BYTES };
-    setRetryOptions(defaults);
-    startCompression(file, defaults);
-  }, [startCompression]);
+    setSettings(DEFAULT_COMPRESSION_SETTINGS);
+    setSourceFile(file);
+    setFileInfo({ name: file.name || 'video', size: file.size || 0 });
+    setPhase('idle');
+    setError(null);
+    setResult(null);
+    setAttempts([]);
+    setEstimatedSize(null);
+  }, []);
 
   const handleInputChange = (event) => {
     const file = event.target.files?.[0];
@@ -445,16 +472,9 @@ export default function EitaaCompress() {
     handleFile(file);
   };
 
-  const handleRetry = () => {
-    if (!sourceFile) return;
-    startCompression(sourceFile, retryOptions);
-  };
+  const handleRetry = () => { if (sourceFile) startCompression(sourceFile, settings); };
 
   const busy = ACTIVE_PHASES.has(phase);
-  const canRetry = Boolean(
-    sourceFile
-    && (phase === 'success' || phase === 'cancelled' || (phase === 'error' && error?.code !== 'INVALID_INPUT')),
-  );
   const attemptDetails = currentAttempt ? describeAttempt(currentAttempt) : null;
   const statusTitle = phase === 'loading_engine'
     ? 'بارگذاری موتور فشرده‌سازی'
@@ -476,7 +496,7 @@ export default function EitaaCompress() {
           </div>
           <h1 className={styles.title}>فشرده‌سازی ویدیو</h1>
           <p className={styles.subtitle}>
-            ویدیو را برای ارسال در پیام‌رسان‌ها آماده کنید؛ خروجی MP4 با کدک H.265/HEVC و صدای AAC، حداکثر ۲۰ مگابایت.
+            ویدیو را برای ارسال یا نگهداری آماده کنید؛ با انتخاب پریست، بین سقف حجم و کیفیت حداکثری تصمیم بگیرید.
           </p>
           <div className={styles.privacyNote}>
             <span aria-hidden="true">🔒</span>
@@ -519,6 +539,35 @@ export default function EitaaCompress() {
             )}
           </div>
         </section>
+
+        {fileInfo && !busy && phase !== 'success' && phase !== 'error' && (
+          <section className={styles.retryCard}>
+            <h2 className={styles.sectionTitle}>انتخاب پریست</h2>
+            <div className={styles.presetGrid}>
+              {[
+                [PRESET_SIZE_LIMIT, 'سقف ۲۰ مگابایت', 'خروجی H.265 با تلاش تطبیقی برای ماندن زیر سقف.', DEFAULT_COMPRESSION_SETTINGS],
+                [PRESET_MAXIMUM_QUALITY, 'کیفیت حداکثری', 'بدون محدودیت حجم؛ حفظ کیفیت با CRF و تنظیمات دقیق.', MAXIMUM_QUALITY_SETTINGS],
+              ].map(([id, title, description]) => (
+                <button type="button" key={id} className={`${styles.presetCard} ${settings.preset === id ? styles.presetActive : ''}`} onClick={() => setSettings(createCompressionSettings(id))}>
+                  <strong>{title}</strong><span>{description}</span><small>{settings.preset === id ? 'فعال · قابل ویرایش' : 'انتخاب پریست'}</small>
+                </button>
+              ))}
+            </div>
+            <p className={styles.retryHint}>{settings.preset === PRESET_SIZE_LIMIT ? 'نرخ بیت ویدیو به‌صورت داخلی برای رسیدن به سقف محاسبه می‌شود.' : ''} حجم تخمینی: {estimatedSize ? formatSize(estimatedSize) : 'در حال بررسی ویدیو…'} · مقدار نهایی ممکن است متفاوت باشد.</p>
+            <button type="button" className={styles.advancedToggle} aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((value) => !value)}>تنظیمات پیشرفته {advancedOpen ? '−' : '+'}</button>
+            {advancedOpen && <div className={styles.retryControls}>
+              <label className={styles.field}><span>رزولوشن (ضلع کوتاه)</span><select value={settings.resolution} onChange={(e) => setSettings((s) => ({ ...s, resolution: Number(e.target.value) }))}>{RESOLUTION_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+              <label className={styles.field}><span>FPS</span><select value={settings.fps} onChange={(e) => setSettings((s) => ({ ...s, fps: e.target.value === 'source' ? 'source' : Number(e.target.value) }))}>{FPS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+              <label className={styles.field}><span>کدک</span><select value={settings.codec} onChange={(e) => setSettings((s) => ({ ...s, codec: e.target.value }))}>{CODEC_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
+              {settings.preset === PRESET_MAXIMUM_QUALITY && <label className={styles.field}><span>CRF · کمتر یعنی کیفیت بالاتر ({settings.crf})</span><input type="range" min="16" max="32" value={settings.crf} onChange={(e) => setSettings((s) => ({ ...s, crf: Number(e.target.value) }))}/></label>}
+              <label className={styles.field}><span>سرعت encoder</span><select value={settings.encoderPreset} onChange={(e) => setSettings((s) => ({ ...s, encoderPreset: e.target.value }))}>{ENCODER_PRESETS.map((v) => <option key={v}>{v}</option>)}</select></label>
+              <label className={styles.field}><span>Pixel format</span><select value={settings.pixelFormat} onChange={(e) => setSettings((s) => ({ ...s, pixelFormat: e.target.value }))}>{PIXEL_FORMATS.map((v) => <option key={v}>{v}</option>)}</select></label>
+              <label className={styles.checkField}><input type="checkbox" checked={settings.faststart} onChange={(e) => setSettings((s) => ({ ...s, faststart: e.target.checked }))}/> Faststart</label>
+              {settings.codec === 'libx265' && <label className={styles.checkField}><input type="checkbox" checked={settings.hevcTag} onChange={(e) => setSettings((s) => ({ ...s, hevcTag: e.target.checked }))}/> تگ سازگاری HEVC</label>}
+            </div>}
+            <button type="button" className={styles.retryButton} onClick={handleRetry}>{settings.preset === PRESET_SIZE_LIMIT ? 'فشرده‌سازی تا سقف ۲۰ مگابایت' : 'خروجی با کیفیت حداکثری'}</button>
+          </section>
+        )}
 
         {busy && (
           <section className={styles.progressCard} aria-live="polite">
@@ -659,54 +708,8 @@ export default function EitaaCompress() {
           </section>
         )}
 
-        {canRetry && !busy && (
-          <section className={styles.retryCard}>
-            <h2 className={styles.sectionTitle}>تلاش دوباره با تنظیم کیفیت</h2>
-            <p className={styles.retryHint}>
-              با انتخاب کیفیت یا رزولوشن کمتر، حجم خروجی پایین‌تر می‌آید. سقف خروجی در هر حالت ۲۰ مگابایت است.
-            </p>
-            <div className={styles.retryControls}>
-              <label className={styles.field}>
-                <span>کیفیت خروجی</span>
-                <select
-                  value={retryOptions.targetBytes}
-                  onChange={(event) => setRetryOptions((current) => ({
-                    ...current,
-                    targetBytes: Number(event.target.value),
-                  }))}
-                >
-                  {QUALITY_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className={styles.field}>
-                <span>حداکثر کیفیت تصویر (ضلع کوتاه)</span>
-                <select
-                  value={retryOptions.maxShortSide}
-                  onChange={(event) => setRetryOptions((current) => ({
-                    ...current,
-                    maxShortSide: Number(event.target.value),
-                  }))}
-                >
-                  {RESOLUTION_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <button type="button" className={styles.retryButton} onClick={handleRetry}>
-              تلاش دوباره
-            </button>
-          </section>
-        )}
-
         <footer className={styles.footer}>
-          <p>خروجی: MP4 (H.265/HEVC) · صدا: AAC در صورت وجود · حداکثر حجم: ۲۰ مگابایت · هدف پیش‌فرض: ۱۹٫۹ مگابایت</p>
+          <p>خروجی MP4 · کدک و اندازه بر اساس پریست انتخابی · صدای AAC در صورت وجود</p>
         </footer>
       </div>
     </main>

@@ -457,6 +457,15 @@
   margin-top: 14px;
 }
 
+.presetGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.presetCard { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; text-align: right; padding: 16px; border: 2px solid var(--duo-gray, #e5e5e5); border-radius: 16px; background: var(--duo-bg, #fff); color: inherit; cursor: pointer; }
+.presetCard span { font-size: .82rem; line-height: 1.7; opacity: .76; }
+.presetCard small { color: var(--duo-blue, #1aa0de); font-weight: 800; }
+.presetActive { border-color: var(--duo-green, #3fa005); box-shadow: 0 0 0 3px rgba(88, 204, 2, .12); background: rgba(88, 204, 2, .04); }
+.advancedToggle { margin-top: 14px; padding: 10px 0; border: 0; background: transparent; color: var(--duo-blue, #1aa0de); font: inherit; font-weight: 800; cursor: pointer; }
+.checkField { display: flex; gap: 8px; align-items: center; font-size: .82rem; font-weight: 700; }
+.field input[type='range'] { accent-color: var(--duo-green, #3fa005); }
+
 .field {
   display: flex;
   flex-direction: column;
