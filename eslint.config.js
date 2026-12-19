@@ -6,7 +6,7 @@ import react from 'eslint-plugin-react';
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', '*.txt'],
+    ignores: ['dist/**', 'node_modules/**', 'public/ffmpeg/**', 'public/ffmpeg-debug/**', '*.txt'],
   },
   js.configs.recommended,
   {

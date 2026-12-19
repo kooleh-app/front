@@ -2,10 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { syncFfmpegAssets } from './sync-ffmpeg.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const outDir = path.join(rootDir, 'dist');
+
+syncFfmpegAssets({ silent: true });
 
 const rawBase = process.env.VITE_BASE;
 const base = !rawBase || rawBase === 'undefined' || rawBase === 'null' ? '/' : rawBase;

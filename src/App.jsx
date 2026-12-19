@@ -20,6 +20,7 @@ import DeckEdit from './pages/DeckEdit/DeckEdit';
 import Study from './pages/Study/Study';
 import Reading from './pages/Study/Reading';
 import ResourcesPage from './pages/ResourcesPage/ResourcesPage';
+import EitaaCompress from './pages/EitaaCompress/EitaaCompress';
 
 function App() {
   const basename = import.meta.env.BASE_URL.replace(/\/+$/, '') || '/';
@@ -33,14 +34,23 @@ function App() {
   return (
     <BrowserRouter basename={basename}>
       <ThemeProvider>
-        <AuthProvider>
-          <ToastProvider>
-            <Toast />
-            <AppRoutes />
-          </ToastProvider>
-        </AuthProvider>
+        <Routes>
+          <Route path="/eitaa-compress" element={<EitaaCompress />} />
+          <Route path="*" element={<MainApp />} />
+        </Routes>
       </ThemeProvider>
     </BrowserRouter>
+  );
+}
+
+function MainApp() {
+  return (
+    <AuthProvider>
+      <ToastProvider>
+        <Toast />
+        <AppRoutes />
+      </ToastProvider>
+    </AuthProvider>
   );
 }
 
