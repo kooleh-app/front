@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
@@ -22,6 +23,12 @@ import ResourcesPage from './pages/ResourcesPage/ResourcesPage';
 
 function App() {
   const basename = import.meta.env.BASE_URL.replace(/\/+$/, '') || '/';
+
+  useEffect(() => {
+    const preventContextMenu = (event) => event.preventDefault();
+    document.addEventListener('contextmenu', preventContextMenu);
+    return () => document.removeEventListener('contextmenu', preventContextMenu);
+  }, []);
 
   return (
     <BrowserRouter basename={basename}>

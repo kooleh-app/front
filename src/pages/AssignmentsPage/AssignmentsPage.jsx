@@ -43,6 +43,8 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
   const [actionLoading, setActionLoading] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [editor, setEditor] = useState(null);
+  const [celebratingId, setCelebratingId] = useState(null);
+  const celebrateTimer = useRef(null);
   const actionLock = useRef(false);
   const requestVersion = useRef(0);
   const alive = useRef(true);
@@ -93,7 +95,7 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
     alive.current = true;
     let active = true;
     Promise.resolve().then(() => { if (active) fetchAssignments(); });
-    return () => { active = false; alive.current = false; requestVersion.current += 1; };
+    return () => { active = false; alive.current = false; requestVersion.current += 1; clearTimeout(celebrateTimer.current); };
   }, [fetchAssignments]);
 
   const handleAccessLost = (failure) => {
@@ -104,6 +106,7 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
     if (actionLock.current || !group?.is_member || !user) return;
     if (action === 'delete' && !window.confirm(`«${task.title}» حذف شود؟`)) return;
     actionLock.current = true; setActionLoading({ id: task.id, action }); setActionError(null); setNotice('');
+    const markingDone = action === 'progress' && task.personal_status !== 'done';
     try {
       if (action === 'progress') {
         if (contentStatus(task) !== 'published') return;
@@ -114,7 +117,12 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
       }
       assignmentsChanged();
       if (!alive.current) return;
-      setNotice(action === 'delete' ? 'کار کلاس حذف شد.' : task.personal_status === 'done' ? 'کار به انجام‌نشده برگشت.' : 'کار برای شما انجام‌شده ثبت شد.');
+      setNotice(action === 'delete' ? 'کار کلاس حذف شد.' : markingDone ? 'آفرین! این کار انجام شد ✨' : 'کار به انجام‌نشده برگشت.');
+      if (markingDone) {
+        setCelebratingId(task.id);
+        clearTimeout(celebrateTimer.current);
+        celebrateTimer.current = setTimeout(() => { if (alive.current) setCelebratingId(null); }, 1400);
+      }
       // Re-read server status, order and pagination; never infer overdue in the browser.
       await fetchAssignments();
     } catch (failure) {
@@ -140,6 +148,17 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
 
   const taskRows = rows(pageData);
   const total = pageData && !Array.isArray(pageData) ? pageData.count : taskRows.length;
+  const publishedView = publication === 'published';
+  const doneOnPage = taskRows.filter((task) => task.personal_status === 'done').length;
+  const pageTaskCount = taskRows.length;
+  const progressPercent = pageTaskCount ? Math.round((doneOnPage / pageTaskCount) * 100) : 0;
+  const allDone = pageTaskCount > 0 && doneOnPage === pageTaskCount;
+  const partialPage = total > pageTaskCount;
+  const heroMessage = allDone
+    ? 'آفرین! همهٔ کارهای این صفحه انجام شده 🎉'
+    : doneOnPage === 0 ? 'شروع کن؛ اولین قدم همیشه سخت‌ترینه!'
+      : 'خوب پیش می‌ری، ادامه بده!';
+  const ringCircumference = 2 * Math.PI * 30;
   const activeFilters = [];
   if (!fixedGroup && groupFilter) activeFilters.push({ key: 'group', label: 'کلاس', value: groups.find((group) => String(group.id) === groupFilter)?.name || 'کلاس انتخاب‌شده' });
   if (subjectFilter) activeFilters.push({ key: 'subject', label: 'درس', value: subjects?.find((subject) => String(subject.id) === subjectFilter)?.name || 'درس انتخاب‌شده' });
@@ -201,26 +220,40 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
       </ul>}
     </div>}
 
+    {publishedView && !loading && !error && pageTaskCount > 0 && <section className={styles.hero} data-complete={allDone} aria-label="پیشرفت کارها">
+      <div className={styles.heroRing} aria-hidden="true">
+        <svg viewBox="0 0 72 72" width="72" height="72">
+          <circle className={styles.heroRingTrack} cx="36" cy="36" r="30" />
+          <circle className={styles.heroRingValue} cx="36" cy="36" r="30"
+            style={{ strokeDasharray: ringCircumference, strokeDashoffset: ringCircumference * (1 - progressPercent / 100) }} />
+        </svg>
+        <span className={styles.heroPercent}>{allDone ? '✓' : `${progressPercent.toLocaleString('fa-IR')}٪`}</span>
+      </div>
+      <div className={styles.heroText}>
+        <p className={styles.heroTitle}>{doneOnPage.toLocaleString('fa-IR')} از {pageTaskCount.toLocaleString('fa-IR')} کار انجام شده</p>
+        <p className={styles.heroHint}>{heroMessage}{partialPage ? ' (این صفحه)' : ''}</p>
+      </div>
+    </section>}
+
     {filtersExpanded && <fieldset id="assignment-filters" className={styles.filters} disabled={busy}>
       <legend className={styles.srOnly}>فیلتر کارهای کلاس</legend>
       <div className={styles.filterGrid}>
-        {!fixedGroup && <label className={styles.filter}>کلاس<select value={groupFilter} disabled={groupsLoading || Boolean(groupsError)} onChange={(event) => changeFilters({ group: event.target.value })}>
+        {!fixedGroup && <label className={styles.filter}><span className={styles.srOnly}>کلاس</span><select value={groupFilter} disabled={groupsLoading || Boolean(groupsError)} onChange={(event) => changeFilters({ group: event.target.value })}>
           <option value="">همهٔ کلاس‌ها</option>
           {groupFilter && !groups.some((group) => String(group.id) === groupFilter) && <option value={groupFilter}>کلاس انتخاب‌شده</option>}
           {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
         </select></label>}
-        <label className={styles.filter}>درس<select value={subjectFilter} disabled={subjectsLoading || Boolean(subjectsError)} onChange={(event) => changeFilters({ subject: event.target.value })}>
+        <label className={styles.filter}><span className={styles.srOnly}>درس</span><select value={subjectFilter} disabled={subjectsLoading || Boolean(subjectsError)} onChange={(event) => changeFilters({ subject: event.target.value })}>
           <option value="">همهٔ درس‌ها</option>
           {subjectFilter && !subjects?.some((subject) => String(subject.id) === subjectFilter) && <option value={subjectFilter}>درس انتخاب‌شده</option>}
           {(subjects || []).map((subject) => <option key={subject.id} value={subject.id}>{subject.name}{!groupFilter ? ` — ${groups.find((group) => group.id === subject.group)?.name || 'کلاس'}` : ''}{subject.is_archived ? ' (بایگانی)' : ''}</option>)}
         </select></label>
-        <label className={styles.filter}>نوع کار<select value={kindFilter} onChange={(event) => changeFilters({ kind: event.target.value })}><option value="">همهٔ انواع</option>{Object.entries(assignmentKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {publication === 'published' ? <label className={styles.filter}>وضعیت من<select value={personalFilter} onChange={(event) => changeFilters({ status: event.target.value })}><option value="">همهٔ وضعیت‌ها</option>{Object.entries(personalStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label> : <label className={styles.filter}>وضعیت انتشار<select value={publication} onChange={(event) => changeFilters({ publication_status: event.target.value })}>{['draft', 'pending', 'rejected'].map((value) => <option key={value} value={value}>{publicationLabel(value)}</option>)}</select></label>}
+        <label className={styles.filter}><span className={styles.srOnly}>نوع کار</span><select value={kindFilter} onChange={(event) => changeFilters({ kind: event.target.value })}><option value="">همهٔ انواع</option>{Object.entries(assignmentKinds).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {publication === 'published' ? <label className={styles.filter}><span className={styles.srOnly}>وضعیت من</span><select value={personalFilter} onChange={(event) => changeFilters({ status: event.target.value })}><option value="">همهٔ وضعیت‌ها</option>{Object.entries(personalStatusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label> : <label className={styles.filter}><span className={styles.srOnly}>وضعیت انتشار</span><select value={publication} onChange={(event) => changeFilters({ publication_status: event.target.value })}>{['draft', 'pending', 'rejected'].map((value) => <option key={value} value={value}>{publicationLabel(value)}</option>)}</select></label>}
       </div>
-      <div className={styles.filterFoot}>
-        {publication === 'published' && <p className={styles.filterNote}>وضعیت انجام فقط برای شماست؛ «انجام‌نشده» کارهای عقب‌افتاده را هم شامل می‌شود.</p>}
-        {hasFilters && taskRows.length > 0 && <button type="button" className={styles.clearFilters} onClick={clearFilters}>پاک کردن فیلترها</button>}
-      </div>
+      {hasFilters && taskRows.length > 0 && <div className={styles.filterFoot}>
+        <button type="button" className={styles.clearFilters} onClick={clearFilters}>پاک کردن فیلترها</button>
+      </div>}
     </fieldset>}
 
     {filtersExpanded && (groupsLoading || subjectsLoading) && <p role="status" className={styles.hint}>در حال آماده‌سازی فیلترها…</p>}
@@ -247,7 +280,10 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
           const isToday = Boolean(due?.dateKey && due.dateKey === todayInZone(timezone));
           const personal = personalStatusLabels[task.personal_status];
           const showPublication = !published || task.approved_at || task.last_edited_by || task.rejection_reason;
-          return <article key={task.id} className={styles.item} data-status={task.personal_status || undefined} aria-labelledby={`assignment-${task.id}-title`}>
+          return <article key={task.id} className={styles.item} data-status={task.personal_status || undefined} data-celebrate={celebratingId === task.id ? 'true' : undefined} aria-labelledby={`assignment-${task.id}-title`}>
+            {celebratingId === task.id && <span className={styles.confetti} aria-hidden="true">
+              {Array.from({ length: 12 }, (_, index) => <i key={index} style={{ '--angle': `${index * 30}deg`, '--delay': `${(index % 3) * 30}ms` }} />)}
+            </span>}
             <div className={styles.due} data-overdue={published && task.personal_status === 'overdue'} data-today={isToday} aria-hidden="true">
               {due ? <>
                 <span className={styles.dueWeekday}>{isToday ? 'امروز' : due.weekday}</span>
@@ -277,7 +313,7 @@ function AssignmentsWorkspace({ fixedGroup, user, onAccessLost, filtersOpen, onF
             </div>
             <fieldset className={styles.itemActions} disabled={busy}>
               <legend className={styles.srOnly}>عملیات {task.title}</legend>
-              {published && group?.is_member && personal && <Button size="sm" fullWidth={false} variant={task.personal_status === 'done' ? 'outline' : 'primary'}
+              {published && group?.is_member && personal && <Button size="sm" fullWidth={false} variant={task.personal_status === 'done' ? 'outline' : 'primary'} className={styles.doneButton}
                 aria-label={`${task.personal_status === 'done' ? 'بازگرداندن به انجام‌نشده' : 'علامت‌گذاری انجام‌شده'}: ${task.title}`}
                 loading={actionLoading?.id === task.id && actionLoading.action === 'progress'} onClick={() => perform(task, 'progress')}>
                 <span className={styles.buttonLabel}>

@@ -61,6 +61,17 @@ body::-webkit-scrollbar {
   box-sizing: border-box;
   font-family: var(--app-font-family);
   -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Keep text entry and editable regions usable while disabling page selection. */
+input,
+textarea,
+[contenteditable="true"],
+[contenteditable=""] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 body {
