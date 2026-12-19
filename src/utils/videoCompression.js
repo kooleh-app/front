@@ -3,6 +3,7 @@ export const DEFAULT_TARGET_BYTES = 19_900_000;
 export const DEFAULT_MAX_SHORT_SIDE = 1080;
 export const MAX_AUTO_ATTEMPTS = 4;
 export const MIN_VIDEO_BITRATE_KBPS = 32;
+export const AUDIO_BITRATE_KBPS = 100;
 export const PRESET_SIZE_LIMIT = 'size_limit';
 export const PRESET_MAXIMUM_QUALITY = 'maximum_quality';
 export const CODEC_OPTIONS = [{ value: 'libx265', label: 'H.265 / HEVC' }, { value: 'libx264', label: 'H.264 / AVC' }];
@@ -29,9 +30,9 @@ export function estimateOutputSize({ probe, settings }) {
   const fps = effectiveFps(probe, settings);
   const codecFactor = settings.codec === 'libx265' ? 1 : 1.7;
   const videoKbps = settings.preset === PRESET_SIZE_LIMIT
-    ? Math.max(32, ((DEFAULT_TARGET_BYTES * 8 * 0.97) / probe.duration / 1000) - (probe.hasAudio ? 96 : 0))
+    ? Math.max(32, ((DEFAULT_TARGET_BYTES * 8 * 0.97) / probe.duration / 1000) - (probe.hasAudio ? AUDIO_BITRATE_KBPS : 0))
     : (pixels * fps / 1_000_000) * (2.4 * 2 ** ((26 - Number(settings.crf)) / 6)) / codecFactor;
-  const audioKbps = probe.hasAudio ? (settings.preset === PRESET_SIZE_LIMIT ? 96 : 128) : 0;
+  const audioKbps = probe.hasAudio ? AUDIO_BITRATE_KBPS : 0;
   return Math.round((videoKbps + audioKbps) * 1000 * probe.duration / 8 * 1.03);
 }
 
@@ -196,13 +197,7 @@ export function computeOutputDimensions({ width, height, rotation = 0, maxShortS
 
 function chooseAudioBitrate(usableKbps, hasAudio) {
   if (!hasAudio) return 0;
-  let preferred = 32;
-  if (usableKbps >= 1200) preferred = 128;
-  else if (usableKbps >= 600) preferred = 96;
-  else if (usableKbps >= 300) preferred = 64;
-  else if (usableKbps >= 150) preferred = 48;
-  const cap = Math.max(8, Math.floor((usableKbps * 0.35) / 8) * 8);
-  return Math.min(preferred, cap);
+  return AUDIO_BITRATE_KBPS;
 }
 
 export function calculateEncodingPlan({
@@ -213,7 +208,7 @@ export function calculateEncodingPlan({
   const maxShortSide = settings.resolution;
   if (settings.preset === PRESET_MAXIMUM_QUALITY) {
     const dimensions = computeOutputDimensions({ width: probe.displayWidth, height: probe.displayHeight, maxShortSide });
-    return { mode: settings.preset, duration, hasAudio: probe.hasAudio, width: dimensions.width, height: dimensions.height, fps: effectiveFps(probe, settings), crf: Number(settings.crf), encoderPreset: settings.encoderPreset };
+    return { mode: settings.preset, duration, hasAudio: probe.hasAudio, audioKbps: probe.hasAudio ? AUDIO_BITRATE_KBPS : 0, width: dimensions.width, height: dimensions.height, fps: effectiveFps(probe, settings), crf: Number(settings.crf), encoderPreset: settings.encoderPreset };
   }
   const targetBytes = DEFAULT_TARGET_BYTES;
   const effectiveTarget = Math.min(
